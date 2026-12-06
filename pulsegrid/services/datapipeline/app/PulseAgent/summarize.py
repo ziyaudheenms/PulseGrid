@@ -1,12 +1,15 @@
 """
 PulseAgent Summarization Module
 
-Summarizes collection articles locally using sumy (LexRank) without external LLM calls
-and persists results to MongoDB in cursor-paginated batches.
+Summarizes collection articles locally using sumy (LexRank) without external LLM calls,
+cleans newsletter/roundup noise, deduplicates near-identical sentences, caps summaries
+at up to 4 sentences, and persists results to MongoDB in cursor-paginated batches.
 """
 
 import asyncio
 import random
+import re
+import threading
 from typing import Any
 
 import nltk
@@ -28,36 +31,106 @@ logger = structlog.get_logger()
 
 DEFAULT_BATCH_SIZE = 50
 DEFAULT_SUMMARY_SENTENCES = 4
+_NLTK_LOCK = threading.Lock()
+_NOISE_PHRASES = (
+    "want this newsletter delivered to your inbox",
+    "also in the letter:",
+    "subscribe to our newsletter",
+    "sign up for",
+)
 
 
 def _ensure_nltk_tokenizers_sync() -> None:
-    for pkg in ("punkt", "punkt_tab"):
-        try:
-            nltk.data.find(f"tokenizers/{pkg}")
-        except LookupError:
-            nltk.download(pkg, quiet=True)
+    with _NLTK_LOCK:
+        for pkg in ("punkt", "punkt_tab"):
+            try:
+                nltk.data.find(f"tokenizers/{pkg}")
+            except LookupError:
+                nltk.download(pkg, quiet=True)
+
+
+def _clean_text_block(raw: str) -> str:
+    """Cleans newsletter boilerplate, bullet roundups, and breadcrumb noise."""
+    if not raw:
+        return ""
+
+    cleaned_lines: list[str] = []
+    for line in raw.splitlines():
+        s = re.sub(r"\s+", " ", line).strip()
+        if not s:
+            continue
+
+        lower_s = s.lower()
+        if any(phrase in lower_s for phrase in _NOISE_PHRASES):
+            continue
+
+        # Skip breadcrumb bars like "Business News›Tech›Newsletters›Morning Dispatch"
+        if "›" in s and len(s.split("›")) >= 3:
+            continue
+
+        # Skip short bulleted roundup lines like "■ Oracle cancels $7bn Tencent AI deal..."
+        if re.match(r"^[■▪•▸►]\s+", s) and len(s.split()) <= 18:
+            continue
+
+        s = re.sub(r"^[■▪•▸►]\s*", "", s).strip()
+        if not s:
+            continue
+
+        if s[-1] not in ".!?":
+            s = f"{s}."
+
+        cleaned_lines.append(s)
+
+    return " ".join(cleaned_lines).strip()
+
+
+def _normalized_tokens(sentence: str) -> set[str]:
+    cleaned = re.sub(r"[^a-z0-9\s]", " ", sentence.lower())
+    return {tok for tok in cleaned.split() if len(tok) > 1}
+
+
+def _is_too_similar(candidate: str, selected_list: list[str], threshold: float = 0.72) -> bool:
+    cand_tokens = _normalized_tokens(candidate)
+    if not cand_tokens:
+        return True
+
+    for existing in selected_list:
+        exist_tokens = _normalized_tokens(existing)
+        if not exist_tokens:
+            continue
+        union = cand_tokens | exist_tokens
+        if not union:
+            continue
+        jaccard = len(cand_tokens & exist_tokens) / len(union)
+        if jaccard >= threshold:
+            return True
+
+    return False
 
 
 def _extract_unified_summary_sync(
     articles: list[dict[str, Any]],
     sentence_count: int = DEFAULT_SUMMARY_SENTENCES,
 ) -> str:
-    """Extracts a clean local summary across all articles in a collection without an LLM."""
+    """Extracts a deduplicated, noise-cleaned summary capped at sentence_count."""
     _ensure_nltk_tokenizers_sync()
 
+    max_sentences = max(1, sentence_count)
+    valid_articles = articles or []
     parts: list[str] = []
-    for article in articles or []:
-        title = (article.get("title") or "").strip()
-        body = (article.get("body") or "").strip()
 
-        has_title = bool(title) and title != "(untitled)"
-        has_body = bool(body) and body != "(no body provided)"
+    for article in valid_articles:
+        raw_title = (article.get("title") or "").strip()
+        raw_body = (article.get("body") or "").strip()
 
-        if has_title and has_body:
-            parts.append(f"{title}. {body}")
-        elif has_title:
+        title = "" if raw_title == "(untitled)" else _clean_text_block(raw_title)
+        body = "" if raw_body == "(no body provided)" else _clean_text_block(raw_body)
+
+        if title and body:
+            parts.append(f"{title} {body}".strip())
+        elif title:
             parts.append(title)
-        elif has_body:
+        elif body:
             parts.append(body)
 
     corpus = "\n\n".join(parts).strip()
@@ -65,18 +138,36 @@ def _extract_unified_summary_sync(
         return ""
 
     parser = PlaintextParser.from_string(corpus, Tokenizer("english"))
+    total_sents = len(parser.document.sentences)
+    if total_sents == 0:
+        return ""
+
+    candidate_pool_size = min(total_sents, max(max_sentences * 2, max_sentences + 2))
+
     stemmer = Stemmer("english")
     summarizer = LexRankSummarizer(stemmer)
     summarizer.stop_words = get_stop_words("english")
 
-    selected = summarizer(parser.document, sentence_count)
-    summary = " ".join(str(sentence).strip() for sentence in selected).strip()
+    ranked_candidates = [
+        str(s).strip()
+        for s in summarizer(parser.document, candidate_pool_size)
+        if str(s).strip()
+    ]
 
-    if not summary:
-        fallback_sents = [str(s).strip() for s in parser.document.sentences[:sentence_count]]
-        summary = " ".join(fallback_sents).strip()
+    deduped: list[str] = []
+    for sent in ranked_candidates:
+        if not _is_too_similar(sent, deduped):
+            deduped.append(sent)
+        if len(deduped) >= max_sentences:
+            break
 
-    return summary
+    if not deduped:
+        for s in parser.document.sentences[:max_sentences]:
+            txt = str(s).strip()
+            if txt and not _is_too_similar(txt, deduped):
+                deduped.append(txt)
+
+    return " ".join(deduped).strip()
 
 
 class PulseSummarizer:
