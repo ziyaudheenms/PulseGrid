@@ -108,4 +108,18 @@ async def implement_ranking_handler(job: Job):
     )
 
     await ranker.rank_collections()
+
+
+async def implement_summarization_handler(job: Job):
+    logger.info("Starting collection summarization", job_name=job.name)
+    db = await get_database()
+
+    from PulseAgent.summarize import PulseSummarizer
+
+    summarizer = PulseSummarizer(
+        db=db,
+        concurrency_limit=5,
+        max_retries=3,
+    )
+    return await summarizer.start_the_summarizer()
         

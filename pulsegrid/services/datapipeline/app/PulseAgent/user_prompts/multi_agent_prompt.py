@@ -1,6 +1,7 @@
 """User-prompt templates for multi-agent article comparison and summarization."""
 
 
+#this multi agent comparison prompt cann be used for both the similarity and the dissiamilarity analysis.
 def multi_agent_comparison_user_prompt(
     category_details: str,
     articles_details: str,
@@ -10,6 +11,9 @@ def multi_agent_comparison_user_prompt(
 
 Source Articles:
 {articles_details}
+
+Stage: source comparison only. Complete the requested similarity or dissimilarity
+analysis across the supplied articles. Do not generate a summary in this stage.
 """
 
 
@@ -25,9 +29,12 @@ def multi_agent_summary_user_prompt(
 Source Articles:
 {articles_details}
 
-Similarities:
+Completed Similarity Analysis:
 {similarities}
 
-Dissimilarities:
+Completed Dissimilarity Analysis:
 {dissimilarities}
+
+Stage: final summary. These comparison analyses were completed first; verify their
+findings against the source articles, then generate the summary.
 """

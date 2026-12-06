@@ -30,5 +30,5 @@ class DissimilaritiesResponseSchema(BaseModel):
 
 class UltimateSummarySchema(RootModel[str]):
     root: str = Field(
-        description="Concise source-grounded summary in plain text; preserve attribution and scope."
+        description="Final phase after similarity and dissimilarity analysis: concise source-grounded summary in plain text; verify findings against articles and preserve attribution and scope."
     )

@@ -32,6 +32,7 @@ dependencies = [
     "trafilatura>=2.2.0",
     "torch>=2.0.0",
     "sentence-transformers>=2.2.0",
+    "google-genai>=3.7.0",
 ]
 
 [tool.uv.sources]

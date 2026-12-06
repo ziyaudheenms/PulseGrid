@@ -15,16 +15,16 @@ class DissimilaritySchema(BaseModel):
 
 
 class SingleAgentresponseSchema(BaseModel):
-    """The complete summary and source comparison returned by the agent."""
+    """Source comparison results followed by the final unified summary."""
 
     model_config = ConfigDict(extra="forbid")
 
-    unified_summary: str = Field(
-        description="Synthesize the key event in 2–4 source-grounded sentences; retain attribution."
-    )
     shared_facts: list[str] = Field(
-        description="One complete sentence per fact supported by 2+ sources; name sources; [] if none."
+        description="First-phase analysis: one complete sentence per fact supported by 2+ sources; name sources; [] if none."
     )
     dissimilarities: list[DissimilaritySchema] = Field(
-        description="Material differences or contradictions; silence is not denial; [] if none."
+        description="First-phase analysis: material differences or contradictions; silence is not denial; [] if none."
+    )
+    unified_summary: str = Field(
+        description="Final phase, written after both comparison fields: synthesize the key event in 2–4 source-grounded sentences; retain attribution."
     )

@@ -11,10 +11,14 @@ def single_agent_summarizer_task_spec_prompt() -> str:
     TASK-SPECIFIC INSTRUCTIONS:
     Analyze the complete set of supplied articles as one collection. Do not select only the
     most detailed, recent, or apparently reliable article as your basis.
+    Work in two ordered phases: first complete and verify the shared-fact and dissimilarity
+    analysis across all sources; only then write unified_summary from the articles and the
+    verified comparison findings. Do not draft the summary before completing both analyses.
 
     1. COMPLETE SOURCE INVENTORY AND COMPARISON
-       - Identify every supplied article by its outlet/source name. Treat each article as a
-         distinct source, even if several articles report the same event.
+       - Identify every supplied article by its outlet/source name when provided; otherwise
+         use its article number or title. Treat each article as a distinct source, even if
+         several articles report the same event.
        - Read the full text of every article before writing the result. Compare every source
          against every other source on the material claims; do not stop after finding one
          shared fact or one disagreement.
@@ -56,10 +60,13 @@ def single_agent_summarizer_task_spec_prompt() -> str:
        - Do not force a contradiction where the articles are compatible. If there are no
          material differences or contradictions, return an empty dissimilarities array.
 
-    4. FRAMING AND SUMMARY
+    4. FRAMING AND SUMMARY (FINAL PHASE)
        - Assess meaningful differences in emphasis or interpretation only when the text
          supports them. Describe each outlet's angle neutrally; do not infer intent or
          editorial bias from omission alone.
+       - Write the summary only after completing the shared-facts and dissimilarities
+         analysis above. Use those verified results to select what matters, but recheck
+         every claim against the supplied articles.
        - Write unified_summary as a detailed but crisp synthesis, typically 2-4 sentences.
          Explain the central event, its reported context or impact, and the most important
          evidence or qualification needed to understand how the sources compare. Attribute
@@ -80,10 +87,10 @@ def single_agent_summarizer_task_spec_prompt() -> str:
 
     5. REQUIRED OUTPUT
        Return only valid JSON with exactly these top-level keys and value types:
-       - "unified_summary": a string.
        - "shared_facts": an array of strings.
        - "dissimilarities": an array of objects. Each object has exactly:
          "difference_topic" (string) and "how_sources_report_it" (string).
+       - "unified_summary": a string, generated only after the comparison fields above.
        Do not add markdown fences, introductory text, citations to outside material, or
        additional keys. Use [] for an empty array. Keep source names and relevant
        qualifications in the strings so readers can trace the comparison.

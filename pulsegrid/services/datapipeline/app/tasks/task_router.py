@@ -14,6 +14,7 @@ from tasks.cleaning import (
     implement_classification_handler,
     implement_depth_analysis,
     implement_ranking_handler,
+    implement_summarization_handler,
 )
 from core.logging import setup_logging
 from tasks.data_fetch import implement_crawler_handler, implement_scrapper_handler
@@ -51,3 +52,6 @@ async def route_fetch_task(job:Job, token:str) -> Any:
     elif job.name == "implement_ranking":
         logger.info("MATCHED: implement_ranking", job_name=job.name)
         return await implement_ranking_handler(job)
+    elif job.name == "implement_summarization":
+        logger.info("MATCHED: implement_summarization", job_name=job.name)
+        return await implement_summarization_handler(job)

@@ -166,3 +166,16 @@ async def implement_ranking():
         message="Ranking task successfully enqueued.",
         data=f"Job ID: {job.id}"
     )
+
+
+@router.post("/summarize", response_model=ApiResponseSchema[str])
+async def implement_summarization():
+    """Enqueue summarization for all article collections."""
+    queue = get_queue('data_pipeline')
+    job = await queue.add("implement_summarization", {})
+
+    return ApiResponseSchema(
+        status_code=200,
+        message="Summarization task successfully enqueued.",
+        data=f"Job ID: {job.id}"
+    )
