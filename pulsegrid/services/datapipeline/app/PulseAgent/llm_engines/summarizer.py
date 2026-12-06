@@ -31,7 +31,7 @@ genai_client = genai.Client()
 
 single_agent_engine = AgentEngine(
     client= genai_client,
-    model="gemini-3.8-flash",
+    model="gemini-4-neon",
 )
 
 multi_agent_similarity_engine = AgentEngine(
