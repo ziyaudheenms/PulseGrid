@@ -18,11 +18,11 @@ from pymongo.errors import BulkWriteError
 from pymongo.asynchronous.database import AsyncDatabase
 
 from core.logging import setup_logging
-from system_prompts.summarizer import pulse_summarize_agent_prompt
-from task_prompts.single_agent_summarizer import single_agent_summarizer_task_spec_prompt
-from user_prompts.single_agent_prompt import single_agent_user_prompt
-from llm_engines.summarizer import AgentEngine, single_agent_engine
-from formatted_structure_schema.single_agent_schema import SingleAgentresponseSchema
+from .system_prompts.summarizer import pulse_summarize_agent_prompt
+from .task_prompts.single_agent_summarizer import single_agent_summarizer_task_spec_prompt
+from .user_prompts.single_agent_prompt import single_agent_user_prompt
+from .llm_engines.summarizer import AgentEngine, single_agent_engine
+from .formatted_structure_schema.single_agent_schema import SingleAgentresponseSchema
 
 setup_logging()
 logger = structlog.get_logger()
@@ -40,7 +40,7 @@ class PulseSummarizer:
         self.concurrency_limit = concurrency_limit
         self.max_retries = max_retries
         self.batch_size = batch_size
-        self.semaphore = asyncio.Semaphore(concurrency_limit)
+        self.semaphore = asyncio.Semaphore(1)
         self.collection = db["articleCollection"]
         self.article_collection = db["articleMetaData"]
 
@@ -150,11 +150,12 @@ class PulseSummarizer:
                     responce = await llm_engine.client.aio.models.generate_content(
                         model=llm_engine.model,
                         contents=user_promt,
-                        config=types.GenerateConfig(
-                            system_prompt=llm_engine.system_prompt,
+                        config=types.GenerateContentConfig(
+                            system_instruction= pulse_summarize_agent_prompt(single_agent_summarizer_task_spec_prompt()),
                             temperature=llm_engine.temperature,
                             response_mime_type="application/json",
                             response_schema= SingleAgentresponseSchema,
+                            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)
                         ),
                     )
 
@@ -166,7 +167,7 @@ class PulseSummarizer:
 
                 
                     responce_dict : dict[str, Any] = {
-                        "collection_id" : str(collection.get("_id")),
+                        "_id" : collection.get("_id"),
                         "shared_facts": structured_response.shared_facts,
                         "dissimilarities": structured_response.dissimilarities,
                         "unified_summary": structured_response.unified_summary,
@@ -196,8 +197,9 @@ class PulseSummarizer:
                             status=status,
                             error=msg,
                         )
-                        sleep_for = 2 * (2 ** attempt) + random.uniform(0.1, 0.8)
-                        await asyncio.sleep(sleep_for)
+                        # sleep_for = 2 * (2 ** attempt) + random.uniform(0.1, 0.8)
+                        # await asyncio.sleep(sleep_for)
+                        await asyncio.sleep(60)
                         continue
 
                     logger.error(
@@ -223,8 +225,9 @@ class PulseSummarizer:
                             collection_id=str(collection.get("_id")),
                             attempt=attempt + 1,
                         )
-                        sleep_for = 2 * (2 ** attempt) + random.uniform(0.1, 0.8)
-                        await asyncio.sleep(sleep_for)
+                        # sleep_for = 2 * (2 ** attempt) + random.uniform(0.1, 0.8)
+                        # await asyncio.sleep(sleep_for)
+                        await asyncio.sleep(60)
                         continue
 
                     logger.error(
@@ -264,6 +267,8 @@ class PulseSummarizer:
                 )
             elif result is not None:
                 reports.append(result)
+            else:
+                failed_collections = True
 
         logger.info(
             "completed the summarization for the batch",
@@ -273,20 +278,16 @@ class PulseSummarizer:
             failed_collections=failed_collections,
         )
 
-        #we have to update our collection with the final scores and the best article id for each collection
-        bool_result = await self.sync_to_db(
-            records=reports,
-            batch_id=batch_id,
-        )
+        batch_success = await self.sync_to_db(records=reports, batch_id=batch_id)
 
         logger.info(
-            "Completed the updation in the db for the batch",
+            "Completed summarization and database update for the batch",
             batch_id=batch_id,
             num_collections=len(collection),
-            update_success=bool_result
+            update_success=batch_success,
         )
 
-        return bool_result 
+        return batch_success
 
  
     async def start_the_summarizer(self):
