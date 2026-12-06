@@ -40,8 +40,9 @@ _NOISE_PHRASES = (
 )
 
 
+#this is used so that all the threads will look up to the same object
 def _ensure_nltk_tokenizers_sync() -> None:
-    with _NLTK_LOCK:
+    with _NLTK_LOCK: #when all the threads are trying to access the same object , this will make sure that only one thread is accessing the object at a time. we have this lokck for that
         for pkg in ("punkt", "punkt_tab"):
             try:
                 nltk.data.find(f"tokenizers/{pkg}")
@@ -94,6 +95,8 @@ def _is_too_similar(candidate: str, selected_list: list[str], threshold: float =
     if not cand_tokens:
         return True
 
+
+    #calculations for finding out the dupliacted using the math relation
     for existing in selected_list:
         exist_tokens = _normalized_tokens(existing)
         if not exist_tokens:
@@ -101,7 +104,7 @@ def _is_too_similar(candidate: str, selected_list: list[str], threshold: float =
         union = cand_tokens | exist_tokens
         if not union:
             continue
-        jaccard = len(cand_tokens & exist_tokens) / len(union)
+        jaccard = len(cand_tokens & exist_tokens) / len(union)  ## ---> common words in both / total worlds in both ====> sives the similarity performance
         if jaccard >= threshold:
             return True
 
@@ -161,8 +164,9 @@ def _extract_unified_summary_sync(
         if len(deduped) >= max_sentences:
             break
 
+    #callback for the case where the lexrank summarizer fails to find any sentences, we will be using the first few sentences of the article as a fallback.
     if not deduped:
-        for s in parser.document.sentences[:max_sentences]:
+        for s in parser.document.sentences[:max_sentences]:  #since the LexRank failed here , the normal sentences will be used.
             txt = str(s).strip()
             if txt and not _is_too_similar(txt, deduped):
                 deduped.append(txt)
