@@ -1,20 +1,25 @@
 """
 PulseAgent Summarization Module
 
-Summarizes collection articles locally using sumy (LexRank) without external LLM calls,
-cleans newsletter/roundup noise, deduplicates near-identical sentences, caps summaries
-at up to 4 sentences, and persists results to MongoDB in cursor-paginated batches.
+Generates collection summaries via LLM with immediate fallback to local sumy
+(LexRank) when quota errors occur, runs cross-article similarity/dissimilarity
+analysis only when a collection has more than one article, paces Gemini calls,
+and persists results to MongoDB in cursor-paginated batches.
 """
 
 import asyncio
+import os
 import random
 import re
 import threading
-from typing import Any
+from typing import Any, TypeVar
 
 import nltk
 import structlog
 from bson import ObjectId
+from google import genai
+from google.genai import errors, types
+from pydantic import BaseModel, Field
 from pymongo import UpdateOne
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import BulkWriteError
@@ -24,6 +29,16 @@ from sumy.parsers.plaintext import PlaintextParser
 from sumy.summarizers.lex_rank import LexRankSummarizer
 from sumy.utils import get_stop_words
 
+from PulseAgent.formatted_structure_schema.mutli_agent_summarizer import (
+    DissimilaritiesResponseSchema,
+    SimilaritiesResponseSchema,
+)
+from PulseAgent.system_prompts.summarizer import pulse_summarize_agent_prompt
+from PulseAgent.task_prompts.multi_agent_summarizer import (
+    find_dissimilarities_prompt,
+    find_similarity_prompt,
+)
+from PulseAgent.user_prompts.multi_agent_prompt import multi_agent_comparison_user_prompt
 from core.logging import setup_logging
 
 setup_logging()
@@ -31,7 +46,11 @@ logger = structlog.get_logger()
 
 DEFAULT_BATCH_SIZE = 50
 DEFAULT_SUMMARY_SENTENCES = 4
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_MIN_GEMINI_INTERVAL = 4.5
+MAX_TRANSIENT_RETRY_DELAY_S = 120.0
 _NLTK_LOCK = threading.Lock()
+ResponseModel = TypeVar("ResponseModel", bound=BaseModel)
 _NOISE_PHRASES = (
     "want this newsletter delivered to your inbox",
     "also in the letter:",
@@ -40,9 +59,18 @@ _NOISE_PHRASES = (
 )
 
 
-#this is used so that all the threads will look up to the same object
+class QuotaExceededError(Exception):
+    """Raised when Gemini quota/rate-limit is hit so caller can fall back to LexRank."""
+
+
+class UnifiedSummaryResponseSchema(BaseModel):
+    summary: str = Field(
+        description="Concise, factual summary capped at up to 4 sentences."
+    )
+
+
 def _ensure_nltk_tokenizers_sync() -> None:
-    with _NLTK_LOCK: #when all the threads are trying to access the same object , this will make sure that only one thread is accessing the object at a time. we have this lokck for that
+    with _NLTK_LOCK:
         for pkg in ("punkt", "punkt_tab"):
             try:
                 nltk.data.find(f"tokenizers/{pkg}")
@@ -65,11 +93,9 @@ def _clean_text_block(raw: str) -> str:
         if any(phrase in lower_s for phrase in _NOISE_PHRASES):
             continue
 
-        # Skip breadcrumb bars like "Business News›Tech›Newsletters›Morning Dispatch"
         if "›" in s and len(s.split("›")) >= 3:
             continue
 
-        # Skip short bulleted roundup lines like "■ Oracle cancels $7bn Tencent AI deal..."
         if re.match(r"^[■▪•▸►]\s+", s) and len(s.split()) <= 18:
             continue
 
@@ -95,8 +121,6 @@ def _is_too_similar(candidate: str, selected_list: list[str], threshold: float =
     if not cand_tokens:
         return True
 
-
-    #calculations for finding out the dupliacted using the math relation
     for existing in selected_list:
         exist_tokens = _normalized_tokens(existing)
         if not exist_tokens:
@@ -104,7 +128,7 @@ def _is_too_similar(candidate: str, selected_list: list[str], threshold: float =
         union = cand_tokens | exist_tokens
         if not union:
             continue
-        jaccard = len(cand_tokens & exist_tokens) / len(union)  ## ---> common words in both / total worlds in both ====> sives the similarity performance
+        jaccard = len(cand_tokens & exist_tokens) / len(union)
         if jaccard >= threshold:
             return True
 
@@ -115,7 +139,7 @@ def _extract_unified_summary_sync(
     articles: list[dict[str, Any]],
     sentence_count: int = DEFAULT_SUMMARY_SENTENCES,
 ) -> str:
-    """Extracts a deduplicated, noise-cleaned summary capped at sentence_count."""
+    """Local LexRank summary capped at sentence_count."""
     _ensure_nltk_tokenizers_sync()
 
     max_sentences = max(1, sentence_count)
@@ -164,14 +188,49 @@ def _extract_unified_summary_sync(
         if len(deduped) >= max_sentences:
             break
 
-    #callback for the case where the lexrank summarizer fails to find any sentences, we will be using the first few sentences of the article as a fallback.
     if not deduped:
-        for s in parser.document.sentences[:max_sentences]:  #since the LexRank failed here , the normal sentences will be used.
+        for s in parser.document.sentences[:max_sentences]:
             txt = str(s).strip()
             if txt and not _is_too_similar(txt, deduped):
                 deduped.append(txt)
 
     return " ".join(deduped).strip()
+
+
+def _format_articles_for_comparison(articles: list[dict[str, Any]]) -> str:
+    formatted_articles: list[str] = []
+    for index, article in enumerate(articles, start=1):
+        title = (article.get("title") or "").strip() or "(untitled)"
+        source = (
+            article.get("source")
+            or article.get("source_name")
+            or article.get("publisher")
+            or f"Article {index}"
+        )
+        body = (article.get("body") or "").strip() or "(no body provided)"
+        formatted_articles.append(
+            f"Article {index}\nSource: {source}\nTitle: {title}\nBody: {body}"
+        )
+
+    return "\n\n---\n\n".join(formatted_articles)
+
+
+def _extract_retry_delay_seconds(exc: Exception, default: float = 48.0) -> float:
+    match = re.search(r"retryDelay['\"]?\s*[:=]\s*['\"]?(\d+(?:\.\d+)?)s", str(exc))
+    if match:
+        return max(float(match.group(1)) + 1.0, 5.0)
+    return default
+
+
+def _is_quota_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    code = getattr(exc, "code", None)
+    return (
+        code == 429
+        or "429" in msg
+        or "resource_exhausted" in msg
+        or "quota" in msg
+    )
 
 
 class PulseSummarizer:
@@ -181,13 +240,194 @@ class PulseSummarizer:
         concurrency_limit: int,
         max_retries: int,
         batch_size: int = DEFAULT_BATCH_SIZE,
+        min_gemini_interval: float = DEFAULT_MIN_GEMINI_INTERVAL,
     ):
         self.concurrency_limit = concurrency_limit
         self.max_retries = max_retries
         self.batch_size = batch_size
         self.semaphore = asyncio.Semaphore(max(1, concurrency_limit))
+        self._gemini_lock = asyncio.Lock()
+        self._next_gemini_allowed_at = 0.0
+        self._quota_exhausted = False
+        self.min_gemini_interval = min_gemini_interval
         self.collection = db["articleCollection"]
         self.article_collection = db["articleMetaData"]
+        self.genai_client = genai.Client()
+        self.gemini_model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+
+    async def _pace_gemini_call(self, extra_wait: float = 0.0) -> None:
+        async with self._gemini_lock:
+            loop = asyncio.get_running_loop()
+            now = loop.time()
+            if extra_wait > 0:
+                self._next_gemini_allowed_at = max(self._next_gemini_allowed_at, now + extra_wait)
+            if now < self._next_gemini_allowed_at:
+                await asyncio.sleep(self._next_gemini_allowed_at - now)
+                now = asyncio.get_running_loop().time()
+            self._next_gemini_allowed_at = now + self.min_gemini_interval
+
+    def _generate_structured_response(
+        self,
+        system_instruction: str,
+        user_prompt: str,
+        response_schema: type[ResponseModel],
+    ) -> ResponseModel:
+        response = self.genai_client.models.generate_content(
+            model=self.gemini_model,
+            contents=user_prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=system_instruction,
+                temperature=0.2,
+                response_mime_type="application/json",
+                response_schema=response_schema,
+            ),
+        )
+        if response.parsed is None:
+            raise ValueError("Gemini returned no structured result.")
+        return response_schema.model_validate(response.parsed)
+
+    async def _call_gemini_with_quota_guard(
+        self,
+        system_instruction: str,
+        user_prompt: str,
+        response_schema: type[ResponseModel],
+        collection_id: Any,
+        batch_id: str,
+    ) -> ResponseModel | None:
+        if self._quota_exhausted:
+            raise QuotaExceededError("Gemini quota already exhausted; using LexRank fallback.")
+
+        for attempt in range(self.max_retries + 1):
+            await self._pace_gemini_call()
+            try:
+                return await asyncio.to_thread(
+                    self._generate_structured_response,
+                    system_instruction,
+                    user_prompt,
+                    response_schema,
+                )
+            except errors.ClientError as e:
+                if _is_quota_error(e):
+                    delay = _extract_retry_delay_seconds(e)
+                    if delay > MAX_TRANSIENT_RETRY_DELAY_S:
+                        self._quota_exhausted = True
+                        logger.warning(
+                            "Gemini long/daily quota hit; falling back to local LexRank",
+                            batch_id=batch_id,
+                            collection_id=str(collection_id),
+                            retry_after_s=delay,
+                        )
+                        raise QuotaExceededError(str(e)) from e
+
+                    if attempt < self.max_retries:
+                        logger.warning(
+                            "Gemini 429 rate limit hit; backing off before retry",
+                            batch_id=batch_id,
+                            collection_id=str(collection_id),
+                            attempt=attempt + 1,
+                            retry_after_s=delay,
+                        )
+                        await self._pace_gemini_call(extra_wait=delay)
+                        continue
+
+                    logger.warning(
+                        "Gemini 429 retries exhausted; falling back to local LexRank",
+                        batch_id=batch_id,
+                        collection_id=str(collection_id),
+                        error=str(e),
+                    )
+                    raise QuotaExceededError(str(e)) from e
+
+                logger.error(
+                    "Gemini client error",
+                    batch_id=batch_id,
+                    collection_id=str(collection_id),
+                    attempt=attempt + 1,
+                    error=str(e),
+                )
+                return None
+            except Exception as e:
+                if _is_quota_error(e):
+                    self._quota_exhausted = True
+                    raise QuotaExceededError(str(e)) from e
+
+                logger.error(
+                    "Error during Gemini call",
+                    batch_id=batch_id,
+                    collection_id=str(collection_id),
+                    attempt=attempt + 1,
+                    error=str(e),
+                )
+                if attempt < self.max_retries:
+                    sleep_for = 2 * (2 ** attempt) + random.uniform(0.1, 0.8)
+                    await asyncio.sleep(sleep_for)
+                    continue
+                return None
+
+        return None
+
+    async def _run_lexrank_fallback(
+        self,
+        articles: list[dict[str, Any]],
+        collection_id: Any,
+        batch_id: str,
+    ) -> str:
+        try:
+            return await asyncio.to_thread(
+                _extract_unified_summary_sync,
+                articles,
+                DEFAULT_SUMMARY_SENTENCES,
+            )
+        except Exception as e:
+            logger.error(
+                "Error during local LexRank summary",
+                batch_id=batch_id,
+                collection_id=str(collection_id),
+                error=str(e),
+            )
+            return ""
+
+    async def _generate_summary_with_llm_and_fallback(
+        self,
+        collection: dict[str, Any],
+        articles: list[dict[str, Any]],
+        formatted_articles: str,
+        collection_id: Any,
+        batch_id: str,
+    ) -> tuple[str, str]:
+        """Tries LLM summary first; falls back immediately to local LexRank on quota error or failure."""
+        if self._quota_exhausted:
+            summary = await self._run_lexrank_fallback(articles, collection_id, batch_id)
+            return summary, "lexrank_quota_fallback"
+
+        summary_system_prompt = pulse_summarize_agent_prompt(
+            f"Summarize the collection accurately in at most {DEFAULT_SUMMARY_SENTENCES} "
+            "clear sentences using only facts from the provided articles."
+        )
+        summary_user_prompt = multi_agent_comparison_user_prompt(
+            category_details=str(collection.get("category") or "Not specified"),
+            articles_details=formatted_articles,
+        )
+
+        try:
+            llm_result = await self._call_gemini_with_quota_guard(
+                summary_system_prompt,
+                summary_user_prompt,
+                UnifiedSummaryResponseSchema,
+                collection_id,
+                batch_id,
+            )
+            if llm_result and llm_result.summary.strip():
+                return llm_result.summary.strip(), "llm"
+        except QuotaExceededError:
+            logger.info(
+                "Quota error during LLM summary; falling back to LexRank",
+                batch_id=batch_id,
+                collection_id=str(collection_id),
+            )
+
+        fallback_summary = await self._run_lexrank_fallback(articles, collection_id, batch_id)
+        return fallback_summary, "lexrank_fallback"
 
     async def sync_to_db(self, records: list[dict[str, Any]], batch_id: str) -> bool:
         """Uses bulk_write to update summarized collection documents in MongoDB."""
@@ -251,58 +491,110 @@ class PulseSummarizer:
             return False
 
     async def summarizer_engine(self, collection: dict[str, Any], batch_id: str) -> dict[str, Any] | None:
-        """Summarizes a collection locally using sumy (LexRank) without external LLM calls."""
+        """Generate summary via LLM (with LexRank fallback on quota/error) and compare if >1 article."""
         async with self.semaphore:
             collection_id = collection.get("_id")
             articles = collection.get("articles") or []
+            article_count = len(articles)
+            formatted_articles = _format_articles_for_comparison(articles)
 
-            for attempt in range(self.max_retries + 1):
+            unified_summary, summary_source = await self._generate_summary_with_llm_and_fallback(
+                collection=collection,
+                articles=articles,
+                formatted_articles=formatted_articles,
+                collection_id=collection_id,
+                batch_id=batch_id,
+            )
+
+            shared_facts: list[Any] = []
+            dissimilarities: list[dict[str, Any]] = []
+            ran_comparison = False
+
+            if article_count > 1 and not self._quota_exhausted:
+                ran_comparison = True
+                user_prompt = multi_agent_comparison_user_prompt(
+                    category_details=str(collection.get("category") or "Not specified"),
+                    articles_details=formatted_articles,
+                )
+
                 try:
-                    unified_summary = await asyncio.to_thread(
-                        _extract_unified_summary_sync,
-                        articles,
-                        DEFAULT_SUMMARY_SENTENCES,
+                    similarities = await self._call_gemini_with_quota_guard(
+                        pulse_summarize_agent_prompt(find_similarity_prompt()),
+                        user_prompt,
+                        SimilaritiesResponseSchema,
+                        collection_id,
+                        batch_id,
                     )
+                    if similarities is not None:
+                        shared_facts = similarities.similarities
+                        logger.info(
+                            "similarity analysis completed",
+                            batch_id=batch_id,
+                            collection_id=str(collection_id),
+                            similarity_count=len(shared_facts),
+                        )
 
-                    response_dict: dict[str, Any] = {
-                        "_id": collection_id,
-                        "shared_facts": [],
-                        "dissimilarities": [],
-                        "unified_summary": unified_summary,
-                    }
-
+                    dissimilarities_res = await self._call_gemini_with_quota_guard(
+                        pulse_summarize_agent_prompt(find_dissimilarities_prompt()),
+                        user_prompt,
+                        DissimilaritiesResponseSchema,
+                        collection_id,
+                        batch_id,
+                    )
+                    if dissimilarities_res is not None:
+                        dissimilarities = [
+                            difference.model_dump()
+                            for difference in dissimilarities_res.dissimilarities
+                        ]
+                        logger.info(
+                            "dissimilarity analysis completed",
+                            batch_id=batch_id,
+                            collection_id=str(collection_id),
+                            dissimilarity_count=len(dissimilarities),
+                        )
+                except QuotaExceededError:
                     logger.info(
-                        "successfully summarized the collection locally",
+                        "Quota error during comparison; keeping LexRank summary and empty comparisons",
                         batch_id=batch_id,
                         collection_id=str(collection_id),
-                        response=response_dict,
                     )
-                    return response_dict
+            else:
+                logger.info(
+                    "Skipping similarity/dissimilarity analysis",
+                    batch_id=batch_id,
+                    collection_id=str(collection_id),
+                    article_count=article_count,
+                    quota_exhausted=self._quota_exhausted,
+                )
 
-                except Exception as e:
-                    err_msg = str(e)
-                    logger.error(
-                        "Unexpected error during local summarization",
-                        batch_id=batch_id,
-                        collection_id=str(collection_id),
-                        attempt=attempt + 1,
-                        error=err_msg,
-                    )
+            if not unified_summary and not ran_comparison:
+                logger.error(
+                    "Summary generation failed and comparison was skipped",
+                    batch_id=batch_id,
+                    collection_id=str(collection_id),
+                    article_count=article_count,
+                )
+                return None
 
-                    if attempt < self.max_retries:
-                        sleep_for = 2 * (2 ** attempt) + random.uniform(0.1, 0.8)
-                        await asyncio.sleep(sleep_for)
-                        continue
+            response_dict: dict[str, Any] = {
+                "_id": collection_id,
+                "shared_facts": shared_facts,
+                "dissimilarities": dissimilarities,
+                "unified_summary": unified_summary,
+            }
 
-                    logger.error(
-                        "Some unexpected errors, all retries are over.",
-                        batch_id=batch_id,
-                        collection_id=str(collection_id),
-                        error=err_msg,
-                    )
-                    return None
-
-            return None
+            logger.info(
+                "completed collection comparison and summary",
+                batch_id=batch_id,
+                collection_id=str(collection_id),
+                article_count=article_count,
+                ran_comparison=ran_comparison,
+                summary_source=summary_source,
+                similarity_count=len(shared_facts),
+                dissimilarity_count=len(dissimilarities),
+                has_unified_summary=bool(unified_summary),
+            )
+            return response_dict
 
     async def _initiate_the_collection(self, collection: list[dict[str, Any]], batch_id: str) -> bool:
         """Fires up collection summarization tasks with asyncio.gather."""
