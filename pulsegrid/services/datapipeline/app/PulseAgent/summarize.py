@@ -6,7 +6,7 @@ import re
 import threading
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
-
+import pymongo
 import nltk
 import structlog
 from bson import ObjectId
@@ -79,26 +79,6 @@ def _is_quota_error(exc: Exception) -> bool:
         or "quota" in msg
     )
 
-
-def _resolve_api_keys(api_keys: list[str] | None) -> list[str | None]:
-    """Resolves explicit keys, GEMINI_API_KEY_1..9 env vars, or default env."""
-    if api_keys:
-        cleaned = [k.strip() for k in api_keys if k and k.strip()]
-        if cleaned:
-            return cleaned
-
-    numbered: list[str] = []
-    for idx in range(1, 10):
-        val = os.getenv(f"GEMINI_API_KEY_{idx}", "").strip()
-        if val:
-            numbered.append(val)
-    if numbered:
-        return numbered
-
-    # None lets genai.Client() read GEMINI_API_KEY / GOOGLE_API_KEY from environment
-    return [None]
-
-
 @dataclass
 class GeminiApiSlot:
     """Self-contained slot owning one API key's client, pacing lock, timer, and retry/quota logic."""
@@ -168,7 +148,7 @@ class GeminiApiSlot:
                     user_prompt,
                     response_schema,
                 )
-            except errors.ClientError as e:
+            except errors.ClientError as e:   # handling the error related to the google genai client
                 if _is_quota_error(e):
                     delay = _extract_retry_delay_seconds(e)
                     # Handling the daily/long quota limit on this slot
@@ -735,6 +715,8 @@ class PulseSummarizer:
         """Fetches collection records batch by batch using cursor pagination."""
         last_seen_id: ObjectId | None = None
         batch_final_processing_result: list[bool] = []
+
+        await self.collection.find().sort("final_collection_score", pymongo.DESCENDING)  #this step is added so that the most immportant articles will get to the top automatically
 
         while True:
             query: dict[str, Any] = {}
