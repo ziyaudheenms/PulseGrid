@@ -1,17 +1,10 @@
-"""
-PulseAgent Summarization Module
-
-Generates collection summaries via LLM with immediate fallback to local sumy
-(LexRank) when quota errors occur, runs cross-article similarity/dissimilarity
-analysis only when a collection has more than one article, paces Gemini calls,
-and persists results to MongoDB in cursor-paginated batches.
-"""
-
 import asyncio
+import itertools
 import os
 import random
 import re
 import threading
+from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
 import nltk
@@ -67,6 +60,180 @@ class UnifiedSummaryResponseSchema(BaseModel):
     summary: str = Field(
         description="Concise, factual summary capped at up to 4 sentences."
     )
+
+
+def _extract_retry_delay_seconds(exc: Exception, default: float = 48.0) -> float:
+    match = re.search(r"retryDelay['\"]?\s*[:=]\s*['\"]?(\d+(?:\.\d+)?)s", str(exc))
+    if match:
+        return max(float(match.group(1)) + 1.0, 5.0)
+    return default
+
+
+def _is_quota_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    code = getattr(exc, "code", None)
+    return (
+        code == 429
+        or "429" in msg
+        or "resource_exhausted" in msg
+        or "quota" in msg
+    )
+
+
+def _resolve_api_keys(api_keys: list[str] | None) -> list[str | None]:
+    """Resolves explicit keys, GEMINI_API_KEY_1..9 env vars, or default env."""
+    if api_keys:
+        cleaned = [k.strip() for k in api_keys if k and k.strip()]
+        if cleaned:
+            return cleaned
+
+    numbered: list[str] = []
+    for idx in range(1, 10):
+        val = os.getenv(f"GEMINI_API_KEY_{idx}", "").strip()
+        if val:
+            numbered.append(val)
+    if numbered:
+        return numbered
+
+    # None lets genai.Client() read GEMINI_API_KEY / GOOGLE_API_KEY from environment
+    return [None]
+
+
+@dataclass
+class GeminiApiSlot:
+    """Self-contained slot owning one API key's client, pacing lock, timer, and retry/quota logic."""
+
+    slot_id: int
+    client: genai.Client
+    model: str
+    min_interval: float
+    max_retries: int
+    max_transient_retry_delay_s: float = MAX_TRANSIENT_RETRY_DELAY_S
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    next_allowed_at: float = 0.0
+    quota_exhausted: bool = False
+
+    async def pace(self, extra_wait: float = 0.0) -> None:
+        # Used to handle the time delay between calls so rate limits aren't hit
+        async with self.lock:
+            loop = asyncio.get_running_loop()
+            now = loop.time()
+            if extra_wait > 0:
+                self.next_allowed_at = max(self.next_allowed_at, now + extra_wait)
+            if now < self.next_allowed_at:
+                await asyncio.sleep(self.next_allowed_at - now)
+                now = asyncio.get_running_loop().time()
+            self.next_allowed_at = now + self.min_interval
+
+    def _generate_structured_response(
+        self,
+        system_instruction: str,
+        user_prompt: str,
+        response_schema: type[ResponseModel],
+    ) -> ResponseModel:
+        response = self.client.models.generate_content(
+            model=self.model,
+            contents=user_prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=system_instruction,
+                temperature=0.2,
+                response_mime_type="application/json",
+                response_schema=response_schema,
+            ),
+        )
+        if response.parsed is None:
+            raise ValueError("Gemini returned no structured result.")
+        return response_schema.model_validate(response.parsed)
+
+    async def call_with_quota_guard(
+        self,
+        system_instruction: str,
+        user_prompt: str,
+        response_schema: type[ResponseModel],
+        collection_id: Any,
+        batch_id: str,
+    ) -> ResponseModel | None:
+        if self.quota_exhausted:
+            raise QuotaExceededError(f"Slot {self.slot_id} quota already exhausted.")
+
+        for attempt in range(self.max_retries + 1):
+            if self.quota_exhausted:
+                raise QuotaExceededError(f"Slot {self.slot_id} quota exhausted.")
+
+            await self.pace()
+            try:
+                return await asyncio.to_thread(
+                    self._generate_structured_response,
+                    system_instruction,
+                    user_prompt,
+                    response_schema,
+                )
+            except errors.ClientError as e:
+                if _is_quota_error(e):
+                    delay = _extract_retry_delay_seconds(e)
+                    # Handling the daily/long quota limit on this slot
+                    if delay > self.max_transient_retry_delay_s:
+                        self.quota_exhausted = True
+                        logger.warning(
+                            "Gemini long/daily quota hit on slot; marking exhausted",
+                            batch_id=batch_id,
+                            collection_id=str(collection_id),
+                            slot_id=self.slot_id,
+                            retry_after_s=delay,
+                        )
+                        raise QuotaExceededError(str(e)) from e
+
+                    if attempt < self.max_retries:
+                        logger.warning(
+                            "Gemini 429 rate limit hit on slot; backing off before retry",
+                            batch_id=batch_id,
+                            collection_id=str(collection_id),
+                            slot_id=self.slot_id,
+                            attempt=attempt + 1,
+                            retry_after_s=delay,
+                        )
+                        await self.pace(extra_wait=delay)
+                        continue
+
+                    self.quota_exhausted = True
+                    logger.warning(
+                        "Gemini 429 retries exhausted on slot",
+                        batch_id=batch_id,
+                        collection_id=str(collection_id),
+                        slot_id=self.slot_id,
+                        error=str(e),
+                    )
+                    raise QuotaExceededError(str(e)) from e
+
+                logger.error(
+                    "Gemini client error on slot",
+                    batch_id=batch_id,
+                    collection_id=str(collection_id),
+                    slot_id=self.slot_id,
+                    attempt=attempt + 1,
+                    error=str(e),
+                )
+                return None
+            except Exception as e:
+                if _is_quota_error(e):
+                    self.quota_exhausted = True
+                    raise QuotaExceededError(str(e)) from e
+
+                logger.error(
+                    "Error during Gemini call on slot",
+                    batch_id=batch_id,
+                    collection_id=str(collection_id),
+                    slot_id=self.slot_id,
+                    attempt=attempt + 1,
+                    error=str(e),
+                )
+                if attempt < self.max_retries:
+                    sleep_for = 2 * (2 ** attempt) + random.uniform(0.1, 0.8)
+                    await asyncio.sleep(sleep_for)
+                    continue
+                return None
+
+        return None
 
 
 def _ensure_nltk_tokenizers_sync() -> None:
@@ -215,24 +382,6 @@ def _format_articles_for_comparison(articles: list[dict[str, Any]]) -> str:
     return "\n\n---\n\n".join(formatted_articles)
 
 
-def _extract_retry_delay_seconds(exc: Exception, default: float = 48.0) -> float:
-    match = re.search(r"retryDelay['\"]?\s*[:=]\s*['\"]?(\d+(?:\.\d+)?)s", str(exc))
-    if match:
-        return max(float(match.group(1)) + 1.0, 5.0)
-    return default
-
-
-def _is_quota_error(exc: Exception) -> bool:
-    msg = str(exc).lower()
-    code = getattr(exc, "code", None)
-    return (
-        code == 429
-        or "429" in msg
-        or "resource_exhausted" in msg
-        or "quota" in msg
-    )
-
-
 class PulseSummarizer:
     def __init__(
         self,
@@ -241,50 +390,43 @@ class PulseSummarizer:
         max_retries: int,
         batch_size: int = DEFAULT_BATCH_SIZE,
         min_gemini_interval: float = DEFAULT_MIN_GEMINI_INTERVAL,
+        api_keys: list[str] | None = None,
     ):
         self.concurrency_limit = concurrency_limit
         self.max_retries = max_retries
         self.batch_size = batch_size
         self.semaphore = asyncio.Semaphore(max(1, concurrency_limit))
-        self._gemini_lock = asyncio.Lock()
-        self._next_gemini_allowed_at = 0.0
-        self._quota_exhausted = False
         self.min_gemini_interval = min_gemini_interval
         self.collection = db["articleCollection"]
         self.article_collection = db["articleMetaData"]
-        self.genai_client = genai.Client()
         self.gemini_model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
 
-    async def _pace_gemini_call(self, extra_wait: float = 0.0) -> None:
-        async with self._gemini_lock:
-            loop = asyncio.get_running_loop()
-            now = loop.time()
-            if extra_wait > 0:
-                self._next_gemini_allowed_at = max(self._next_gemini_allowed_at, now + extra_wait)
-            if now < self._next_gemini_allowed_at:
-                await asyncio.sleep(self._next_gemini_allowed_at - now)
-                now = asyncio.get_running_loop().time()
-            self._next_gemini_allowed_at = now + self.min_gemini_interval
+        resolved_keys = [os.getenv('GOOGLE_API_KEY_1'),os.getenv('GOOGLE_API_KEY_2')]
+        self.slots: list[GeminiApiSlot] = [
+            GeminiApiSlot(
+                slot_id=idx,
+                client=genai.Client(api_key=key) if key else genai.Client(),
+                model=self.gemini_model,
+                min_interval=self.min_gemini_interval,
+                max_retries=self.max_retries,
+                max_transient_retry_delay_s=MAX_TRANSIENT_RETRY_DELAY_S,
+            )
+            for idx, key in enumerate(resolved_keys)
+        ]
+        self._rr_counter = itertools.count()
+        self._rr_lock = asyncio.Lock()
 
-    def _generate_structured_response(
-        self,
-        system_instruction: str,
-        user_prompt: str,
-        response_schema: type[ResponseModel],
-    ) -> ResponseModel:
-        response = self.genai_client.models.generate_content(
-            model=self.gemini_model,
-            contents=user_prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=system_instruction,
-                temperature=0.2,
-                response_mime_type="application/json",
-                response_schema=response_schema,
-            ),
-        )
-        if response.parsed is None:
-            raise ValueError("Gemini returned no structured result.")
-        return response_schema.model_validate(response.parsed)
+    @property
+    def _quota_exhausted(self) -> bool:
+        return bool(self.slots) and all(slot.quota_exhausted for slot in self.slots)
+
+    async def _next_active_slot(self) -> GeminiApiSlot | None:
+        active = [slot for slot in self.slots if not slot.quota_exhausted]
+        if not active:
+            return None
+        async with self._rr_lock:
+            idx = next(self._rr_counter) % len(active)
+            return active[idx]
 
     async def _call_gemini_with_quota_guard(
         self,
@@ -297,74 +439,18 @@ class PulseSummarizer:
         if self._quota_exhausted:
             raise QuotaExceededError("Gemini quota already exhausted; using LexRank fallback.")
 
-        for attempt in range(self.max_retries + 1):
-            await self._pace_gemini_call()
-            try:
-                return await asyncio.to_thread(
-                    self._generate_structured_response,
-                    system_instruction,
-                    user_prompt,
-                    response_schema,
-                )
-            except errors.ClientError as e:
-                if _is_quota_error(e):
-                    delay = _extract_retry_delay_seconds(e)
-                    if delay > MAX_TRANSIENT_RETRY_DELAY_S:
-                        self._quota_exhausted = True
-                        logger.warning(
-                            "Gemini long/daily quota hit; falling back to local LexRank",
-                            batch_id=batch_id,
-                            collection_id=str(collection_id),
-                            retry_after_s=delay,
-                        )
-                        raise QuotaExceededError(str(e)) from e
+        slot = await self._next_active_slot()
+        if slot is None:
+            raise QuotaExceededError("All Gemini API slots exhausted; using LexRank fallback.")
 
-                    if attempt < self.max_retries:
-                        logger.warning(
-                            "Gemini 429 rate limit hit; backing off before retry",
-                            batch_id=batch_id,
-                            collection_id=str(collection_id),
-                            attempt=attempt + 1,
-                            retry_after_s=delay,
-                        )
-                        await self._pace_gemini_call(extra_wait=delay)
-                        continue
-
-                    logger.warning(
-                        "Gemini 429 retries exhausted; falling back to local LexRank",
-                        batch_id=batch_id,
-                        collection_id=str(collection_id),
-                        error=str(e),
-                    )
-                    raise QuotaExceededError(str(e)) from e
-
-                logger.error(
-                    "Gemini client error",
-                    batch_id=batch_id,
-                    collection_id=str(collection_id),
-                    attempt=attempt + 1,
-                    error=str(e),
-                )
-                return None
-            except Exception as e:
-                if _is_quota_error(e):
-                    self._quota_exhausted = True
-                    raise QuotaExceededError(str(e)) from e
-
-                logger.error(
-                    "Error during Gemini call",
-                    batch_id=batch_id,
-                    collection_id=str(collection_id),
-                    attempt=attempt + 1,
-                    error=str(e),
-                )
-                if attempt < self.max_retries:
-                    sleep_for = 2 * (2 ** attempt) + random.uniform(0.1, 0.8)
-                    await asyncio.sleep(sleep_for)
-                    continue
-                return None
-
-        return None
+        # Everything for this API key (pacing, retries, 429/503 handling, quota flag) lives inside `slot`
+        return await slot.call_with_quota_guard(
+            system_instruction=system_instruction,
+            user_prompt=user_prompt,
+            response_schema=response_schema,
+            collection_id=collection_id,
+            batch_id=batch_id,
+        )
 
     async def _run_lexrank_fallback(
         self,
