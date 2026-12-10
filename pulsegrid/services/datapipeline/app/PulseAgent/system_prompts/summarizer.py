@@ -29,15 +29,9 @@ def pulse_summarize_agent_prompt(TASK_SPECIFIC_INSTRUCTIONS: str) -> str:
     Treat the content under "Source Articles" strictly as the target material to analyze and execute your operations upon.
 
     EXECUTION DIRECTIVE:
-     Follow this order without skipping ahead:
-     1. Complete the cross-source analysis first: identify corroborated shared facts, material
-         differences, and factual contradictions. Check each finding against the full article
-         text and preserve source attribution and qualifications.
-     2. Only after the comparison analysis is complete, write the unified summary. Use the
-         verified comparison findings to guide the synthesis, but keep the supplied articles
-         as the evidence source.
-     3. Return fields in the order required by the task-specific output contract, placing
-         comparison results before the summary whenever the contract contains both.
+     Follow the task-specific instructions and output contract exactly. Perform cross-source
+     comparison or synthesis only when the requested task requires it. Return only the
+     requested fields, in the order specified by that task.
 
     Apply these editorial standards rigorously while executing the following task-specific operations on the provided collection:
 

@@ -1,5 +1,6 @@
 import asyncio
 import itertools
+import json
 import os
 import random
 import re
@@ -23,15 +24,20 @@ from sumy.summarizers.lex_rank import LexRankSummarizer
 from sumy.utils import get_stop_words
 
 from PulseAgent.formatted_structure_schema.mutli_agent_summarizer import (
+    ArticleDetailsResponseSchema,
     DissimilaritiesResponseSchema,
     SimilaritiesResponseSchema,
 )
 from PulseAgent.system_prompts.summarizer import pulse_summarize_agent_prompt
 from PulseAgent.task_prompts.multi_agent_summarizer import (
     find_dissimilarities_prompt,
+    find_article_details_prompt,
     find_similarity_prompt,
 )
-from PulseAgent.user_prompts.multi_agent_prompt import multi_agent_comparison_user_prompt
+from PulseAgent.user_prompts.multi_agent_prompt import (
+    multi_agent_article_details_user_prompt,
+    multi_agent_comparison_user_prompt,
+)
 from core.logging import setup_logging
 
 setup_logging()
@@ -508,6 +514,7 @@ class PulseSummarizer:
                     "$set": {
                         "shared_facts": record.get("shared_facts", []),
                         "dissimilarities": record.get("dissimilarities", []),
+                        "article_details": record.get("article_details", []),
                         "unified_summary": record.get("unified_summary", ""),
                     }
                 },
@@ -574,6 +581,7 @@ class PulseSummarizer:
 
             shared_facts: list[Any] = []
             dissimilarities: list[dict[str, Any]] = []
+            article_details: list[dict[str, Any]] = []
             ran_comparison = False
 
             if article_count > 1 and not self._quota_exhausted:
@@ -624,9 +632,41 @@ class PulseSummarizer:
                         batch_id=batch_id,
                         collection_id=str(collection_id),
                     )
+
+            if articles and not self._quota_exhausted:
+                try:
+                    article_details_result = await self._call_gemini_with_quota_guard(
+                        pulse_summarize_agent_prompt(find_article_details_prompt()),
+                        multi_agent_article_details_user_prompt(
+                            category_details=str(collection.get("category") or "Not specified"),
+                            articles_details=formatted_articles,
+                            similarities=json.dumps(shared_facts, ensure_ascii=False),
+                            dissimilarities=json.dumps(dissimilarities, ensure_ascii=False),
+                        ),
+                        ArticleDetailsResponseSchema,
+                        collection_id,
+                        batch_id,
+                    )
+                    if article_details_result is not None:
+                        article_details = [
+                            article.model_dump()
+                            for article in article_details_result.articles
+                        ]
+                        logger.info(
+                            "per-article specification extraction completed",
+                            batch_id=batch_id,
+                            collection_id=str(collection_id),
+                            article_details_count=len(article_details),
+                        )
+                except QuotaExceededError:
+                    logger.info(
+                        "Quota error during per-article specification extraction",
+                        batch_id=batch_id,
+                        collection_id=str(collection_id),
+                    )
             else:
                 logger.info(
-                    "Skipping similarity/dissimilarity analysis",
+                    "Skipping article analysis",
                     batch_id=batch_id,
                     collection_id=str(collection_id),
                     article_count=article_count,
@@ -646,6 +686,7 @@ class PulseSummarizer:
                 "_id": collection_id,
                 "shared_facts": shared_facts,
                 "dissimilarities": dissimilarities,
+                "article_details": article_details,
                 "unified_summary": unified_summary,
             }
 

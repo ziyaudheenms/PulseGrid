@@ -22,6 +22,31 @@ class DissimilaritiesResponseSchema(BaseModel):
     )
 
 
+class ArticleDetailsSchema(BaseModel):
+    primary_angle: str = Field(description="The article's main sector, subject, or angle.")
+    heading_framing: str = Field(description="How the headline frames the article's subject.")
+    target_audience: str = Field(description="The audience the article appears intended to serve.")
+    unique_contributions: list[str] = Field(
+        description="Important details this article uniquely contributes; [] if none."
+    )
+    notable_omissions: list[str] = Field(
+        description="Important collection details absent from this article; [] if none."
+    )
+    tone: str = Field(description="The article's reporting tone, described neutrally.")
+    best_for: str = Field(description="What this article is most useful for understanding.")
+
+
+class ArticleDetailsItemSchema(BaseModel):
+    title: str = Field(description="The article title exactly as supplied.")
+    details: ArticleDetailsSchema
+
+
+class ArticleDetailsResponseSchema(BaseModel):
+    articles: list[ArticleDetailsItemSchema] = Field(
+        description="One specification object for each supplied article, in input order."
+    )
+
+
 class UltimateSummarySchema(RootModel[str]):
     root: str = Field(
         description="Final phase after similarity and dissimilarity analysis: concise source-grounded summary in plain text; verify findings against articles and preserve attribution and scope."

@@ -110,6 +110,33 @@ def find_dissimilarities_prompt() -> str:
     """
 
 
+def find_article_details_prompt() -> str:
+    return """
+    TASK-SPECIFIC INSTRUCTIONS:
+    Analyze every supplied source article and return one article specification for each
+    input article, in the same order. Use the exact supplied article title in each
+    result. Keep each article's findings tied to that article, except notable_omissions,
+    which should identify material facts or context reported elsewhere in this collection
+    but absent from this article. Silence is not evidence of disagreement.
+
+    Populate details with:
+    - primary_angle: the main sector, subject, or angle the article focuses on.
+    - heading_framing: how its headline frames the subject, based on the headline and text.
+    - target_audience: the likely audience, only when supported by the article's framing
+      and level of detail; otherwise say "Not clear from the article".
+    - unique_contributions: specific material details this article adds that other
+      supplied articles do not; use [] if there are none.
+    - notable_omissions: material collection context missing from this article; use []
+      if none. Do not list details absent from the entire collection.
+    - tone: a neutral description of the article's reporting tone.
+    - best_for: what this article is most useful for understanding, grounded in its text.
+
+    Do not infer author intent, audience demographics, or facts beyond the supplied
+    articles. Use concise, specific language. Return only the schema fields, with no
+    extra commentary or markdown.
+    """
+
+
 def find_ultimate_summary_prompt() -> str:
     return """
     TASK-SPECIFIC INSTRUCTIONS:
