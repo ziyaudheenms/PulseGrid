@@ -592,11 +592,23 @@ class PulseSummarizer:
             for record in records
         ]
         record_count = len(bulk_operations)
+        collection_ids = [record["_id"] for record in records]
+        records_with_article_details = sum(
+            "article_details" in record for record in records
+        )
+        records_with_chat_prompt = sum("chatPrompt" in record for record in records)
 
         try:
             result = await self.collection.bulk_write(bulk_operations, ordered=False)
             matched = result.matched_count
             modified = result.modified_count
+            persisted_count = await self.collection.count_documents(
+                {
+                    "_id": {"$in": collection_ids},
+                    "article_details": {"$exists": True},
+                    "chatPrompt": {"$exists": True},
+                }
+            )
 
             logger.info(
                 "Summary analysis bulk write completed",
@@ -604,17 +616,21 @@ class PulseSummarizer:
                 batch_id=batch_id,
                 matched_count=matched,
                 modified_count=modified,
+                records_with_article_details=records_with_article_details,
+                records_with_chat_prompt=records_with_chat_prompt,
+                records_with_both_fields_persisted=persisted_count,
                 all_records_matched=matched == record_count,
             )
-            if matched != record_count:
+            if matched != record_count or persisted_count != record_count:
                 logger.warning(
-                    "Some summarized collections were not matched during bulk write",
+                    "Some summarized collections did not persist all analysis fields",
                     record_count=record_count,
                     batch_id=batch_id,
                     matched_count=matched,
+                    records_with_both_fields_persisted=persisted_count,
                 )
 
-            return matched == record_count
+            return matched == record_count and persisted_count == record_count
 
         except BulkWriteError as bwe:
             details = bwe.details
@@ -884,8 +900,10 @@ class PulseSummarizer:
         last_seen_id: ObjectId | None = None
         batch_final_processing_result: list[bool] = []
 
-        await self.collection.find().sort("final_collection_score", pymongo.DESCENDING)  #this step is added so that the most immportant articles will get to the top automatically
-
+        self.collection.find().sort("final_collection_score", pymongo.DESCENDING)  #this step is added so that the most immportant articles will get to the top automatically
+        logger.info(
+            "successfully sorted the collections in the descending order"
+        )
         while True:
             query: dict[str, Any] = {}
             if last_seen_id:
