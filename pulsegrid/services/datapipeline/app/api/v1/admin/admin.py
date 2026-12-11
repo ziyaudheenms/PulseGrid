@@ -1,7 +1,4 @@
-import json
-from queue import Queue
-from typing import Any
-
+import os
 import structlog
 from pydantic import TypeAdapter    #Type Adapter is used to convert into pydantic modelss
 from fastapi import APIRouter, Depends, HTTPException, status, Response
@@ -13,7 +10,7 @@ from core.queue import get_queue
 from pulseBot.scrapper import PulseBotScrapper
 from core.database import get_database
 from pulseBot.crawler import PulseBotCrawler
-from schema.source_schema import SourceIds, SourceResponceSchema, SourceSchema, SourceCollection, CrawlObjectSchema
+from schema.source_schema import SourceIds, SourceResponceSchema, SourceSchema, SourceCollection, CrawlObjectSchema, FinalOut
 from service.sourceService import SourceService
 from api.deps import get_redis_client, get_source_service
 from core.logging import setup_logging
@@ -23,8 +20,11 @@ setup_logging()
 logger = structlog.get_logger()
 
 router = APIRouter(prefix="/admin", tags=["admin"])
-cache_key = "pulsegrid:sources:all"
-crawler_cache_key = "pulsegrid:sources:crawl:all"
+
+#loading all the required cache keys.
+cache_key = os.getenv("cache_key")
+crawler_cache_key = os.getenv("crawler_cache_key")
+final_data_cache_key = os.getenv("final_data_cache_key")
 
 @router.post("/source", status_code=status.HTTP_201_CREATED,response_model=ApiResponseSchema[SourceIds])
 async def create_source(
@@ -141,7 +141,6 @@ async def implement_clickbait_analysis():
         data=f"Job ID: {job.id}"
     )
 
-
 @router.post("/depth-analysis", response_model=ApiResponseSchema[str])
 async def implement_depth_analysis():
     """Enqueue clickbait analysis for all articles in each category."""
@@ -153,7 +152,6 @@ async def implement_depth_analysis():
         message="depth analysis task successfully enqueued.",
         data=f"Job ID: {job.id}"
     )
-
 
 @router.post("/ranking", response_model=ApiResponseSchema[str])
 async def implement_ranking():
@@ -167,7 +165,6 @@ async def implement_ranking():
         data=f"Job ID: {job.id}"
     )
 
-
 @router.post("/summarize", response_model=ApiResponseSchema[str])
 async def implement_summarization():
     """Enqueue summarization for all article collections."""
@@ -179,3 +176,42 @@ async def implement_summarization():
         message="Summarization task successfully enqueued.",
         data=f"Job ID: {job.id}"
     )
+
+#this endpoint is used to view all the data that which has bee processed by the datapipeline.
+@router.get("/data/{last_seen_id}", response_class=ApiResponseSchema[FinalOut])
+async def view_final_report(
+    last_seen_id: int | None,
+    service: SourceService = Depends(get_source_service),
+    redis_client: redis_asyncio.Redis | None = Depends(get_redis_client)
+):
+    """
+        This endpoint is used in the admin side by the admin for viewin the finalized product from datapipeline.
+        #first check the redis , if not found just take it out the from db or using the result finalised
+    """
+
+    cached_sources = await redis_client.get(final_data_cache_key) if redis_client else None
+    
+    if cached_sources:
+        logger.info("successfully retrieved the data from cache")
+        return Response(content=cached_sources, media_type="application/json")   #Response object uses the starlette's inbuild to directly process the stringified json object (pydantic serialized) into the return format
+
+
+    final_out_data: dict | None = await service.get_final_outs(last_seen_id)
+
+    if not final_out_data:
+        raise HTTPException(
+            status_code=status.HTTP_204_NO_CONTENT,
+            detail=f"Cant load the final_out_data"
+        )
+
+
+    serialised_responce = ApiResponseSchema(
+        status_code=200,
+        message="Successfully retrieved all finalied data",
+        data=FinalOut(final_out_data=final_out_data['data'], last_seen_id=final_out_data['last_cursor'])       #SourceCollection expects like ---->    {"sources": [source1, source2, ...]} but  what we get is just a list kike  [source1, source2, ...] therefore wrap the sources with SourceCollection(sources=sources)
+    )
+
+    await redis_client.set(final_data_cache_key, serialised_responce.model_dump_json()) #.model_dump_json() is used to convert the pydantic serialized responce into stringified json responce so that to save into redis.
+    logger.info("successfully set the cached responce")
+
+    return serialised_responce

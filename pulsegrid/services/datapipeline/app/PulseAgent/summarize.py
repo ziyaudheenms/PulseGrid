@@ -592,23 +592,11 @@ class PulseSummarizer:
             for record in records
         ]
         record_count = len(bulk_operations)
-        collection_ids = [record["_id"] for record in records]
-        records_with_article_details = sum(
-            "article_details" in record for record in records
-        )
-        records_with_chat_prompt = sum("chatPrompt" in record for record in records)
 
         try:
             result = await self.collection.bulk_write(bulk_operations, ordered=False)
             matched = result.matched_count
             modified = result.modified_count
-            persisted_count = await self.collection.count_documents(
-                {
-                    "_id": {"$in": collection_ids},
-                    "article_details": {"$exists": True},
-                    "chatPrompt": {"$exists": True},
-                }
-            )
 
             logger.info(
                 "Summary analysis bulk write completed",
@@ -616,21 +604,17 @@ class PulseSummarizer:
                 batch_id=batch_id,
                 matched_count=matched,
                 modified_count=modified,
-                records_with_article_details=records_with_article_details,
-                records_with_chat_prompt=records_with_chat_prompt,
-                records_with_both_fields_persisted=persisted_count,
                 all_records_matched=matched == record_count,
             )
-            if matched != record_count or persisted_count != record_count:
+            if matched != record_count:
                 logger.warning(
-                    "Some summarized collections did not persist all analysis fields",
+                    "Some summarized collections were not matched during bulk write",
                     record_count=record_count,
                     batch_id=batch_id,
                     matched_count=matched,
-                    records_with_both_fields_persisted=persisted_count,
                 )
 
-            return matched == record_count and persisted_count == record_count
+            return matched == record_count
 
         except BulkWriteError as bwe:
             details = bwe.details
@@ -751,7 +735,7 @@ class PulseSummarizer:
                     reason=skip_reason,
                 )
 
-            if articles and not self._quota_exhausted:
+            if articles and article_count > 1 and not self._quota_exhausted:
                 try:
                     article_details_result = await self._call_gemini_with_quota_guard(
                         pulse_summarize_agent_prompt(find_article_details_prompt()),

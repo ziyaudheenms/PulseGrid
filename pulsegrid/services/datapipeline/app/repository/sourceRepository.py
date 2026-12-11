@@ -1,10 +1,12 @@
 from fastapi import HTTPException, status
+from bson import ObjectId
 from pymongo.asynchronous.database import AsyncDatabase
 from schema.source_schema import SourceSchema
 
 class SourceRepository:
     def __init__(self, db: AsyncDatabase):
         self.collection = db["source"]  #Collection inside the database where these documents are stored
+        self.article_collection = db["articleCollection"]
 
     async def create_source(self, source_data: list[dict]) -> dict:
         result = await self.collection.insert_many(source_data)
@@ -20,3 +22,14 @@ class SourceRepository:
 
     async def get_all_sources(self) -> list:
         return await self.collection.find().to_list(length=None)
+
+    async def get_final_cursor_based_outings(self, last_seen_id: str | None = None) -> dict | None:
+        query = {}
+        if last_seen_id is not None:
+            query["_id"] = {"$gt": ObjectId(last_seen_id)}
+
+        documents = await self.article_collection.find(query).sort("_id", 1).limit(25).to_list(length=25)
+        next_last_seen_id = str(documents[-1]["_id"]) if documents else last_seen_id
+        return {"data": documents, "last_seen_id": next_last_seen_id}
+
+    

@@ -30,4 +30,8 @@ class SourceService:
     async def get_all_sources(self) -> list:
         return await self.repository.get_all_sources()
 
+    async def get_final_outs(self, last_seen_id:str | None):
+        return await self.repository.get_final_cursor_based_outings(last_seen_id=last_seen_id)
+
+
     
