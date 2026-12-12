@@ -1,0 +1,88 @@
+"use client"
+
+import { useUser } from "@clerk/nextjs"
+import { Activity, ArrowUpRight, Globe, Layers } from "lucide-react"
+import Link from "next/link"
+
+import { useAppSelector } from "@/lib/redux/hook"
+
+export function DashboardWelcome() {
+  const { user } = useUser()
+  const stagedSources = useAppSelector((state) => state.source.createSources.data)
+  const stagedCount = stagedSources.length
+  const sourcesWeHave = 7
+  const scopesWeExpand = 3
+  const displayName =
+    user?.firstName || user?.fullName || user?.username || "Admin"
+
+  return (
+    <section className="-mx-4 overflow-hidden border-b border-border bg-card/70 sm:-mx-6 lg:-mx-8">
+      <div className="dashboard-reveal flex flex-col justify-between gap-6 px-5 py-4 sm:px-8 sm:py-5 lg:flex-row lg:items-end">
+        <div>
+          <div className="mb-4 inline-flex items-center gap-2 text-xs font-semibold text-primary">
+            <span className="size-2 rounded-full bg-primary" />
+            PulseGrid control room
+          </div>
+          <h1 className="font-heading text-3xl font-semibold tracking-tight sm:text-4xl">
+            Welcome back, {displayName}
+          </h1>
+          <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
+            Your workspace is ready. Review your staged sources and keep your
+            coverage moving.
+          </p>
+        </div>
+
+        <Link
+          href="/sources"
+          className="group inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+        >
+          Manage sources
+          <ArrowUpRight className="size-4 transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+        </Link>
+      </div>
+
+      <div className="grid border-t border-border sm:grid-cols-3">
+        <article className="dashboard-reveal dashboard-reveal-delay-1 border-b border-border px-5 py-5 sm:border-r sm:border-b-0 sm:px-8">
+          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <Layers className="size-4" />
+            Sources we have
+          </div>
+          <p className="mt-2 font-heading text-2xl font-semibold">
+            {sourcesWeHave}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Configured source feeds
+          </p>
+        </article>
+
+        <article className="dashboard-reveal dashboard-reveal-delay-2 border-b border-border px-5 py-5 sm:border-r sm:border-b-0 sm:px-8">
+          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <Globe className="size-4" />
+            Scopes we expand
+          </div>
+          <p className="mt-2 font-heading text-2xl font-semibold">
+            {scopesWeExpand}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Technical, Sports, and Cinema
+          </p>
+        </article>
+
+        <article className="dashboard-reveal dashboard-reveal-delay-3 px-5 py-5 sm:px-8">
+          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <Activity className="size-4" />
+            Deployment queue
+          </div>
+          <p className="mt-2 font-heading text-2xl font-semibold">
+            {stagedCount > 0 ? "Ready" : "Clear"}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {stagedCount > 0
+              ? "Sources are ready for review"
+              : "No sources waiting for deployment"}
+          </p>
+        </article>
+      </div>
+    </section>
+  )
+}

@@ -1,8 +1,8 @@
 "use client"
 
 import React, { useState } from "react"
-import { useAuth, UserButton } from "@clerk/nextjs"
-import Image from "next/image"
+import { useAuth } from "@clerk/nextjs"
+import Link from "next/link"
 import {
   Activity,
   ArrowUpRight,
@@ -31,6 +31,7 @@ import {
 } from "@/features/sourceSlice"
 import { useAppDispatch, useAppSelector } from "@/lib/redux/hook"
 import { source_scope } from "@/types/source"
+import { Navbar } from "@/components/navbar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -106,9 +107,19 @@ function Page() {
   const handleSourceAddition = (e: React.FormEvent) => {
     e.preventDefault()
 
+    const source_name = newSource.source_name.trim()
+    const source_url = newSource.source_url.trim()
+    if (!source_name || !source_url) {
+      return
+    }
+
     dispatch(
       updateCreateStore({
-        sourceDetails: newSource,
+        sourceDetails: {
+          ...newSource,
+          source_name,
+          source_url,
+        },
       })
     )
 
@@ -149,53 +160,30 @@ function Page() {
 
   return (
     <div className="min-h-screen bg-muted/30 text-foreground">
-      <header className="sticky top-0 z-40 border-b border-border/80 bg-background backdrop-blur-xl">
-        <div className="mx-auto flex h-[68px] max-w-[1440px] items-center justify-between px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
-            <div className="flex size-9 items-center justify-center rounded-xl bg-primary shadow-sm shadow-primary/20">
-              <Image
-                src="/logo.png"
-                alt="PulseGrid"
-                width={24}
-                height={24}
-                className="size-6 dark:invert"
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="font-heading text-base font-bold tracking-tight">
-                PulseGrid
-              </span>
-              <span className="hidden h-4 w-px bg-border sm:block" />
-              <span className="hidden text-sm text-muted-foreground sm:block">
-                Control room
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-4">
-            <div className="hidden items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/5 px-3 py-1.5 sm:flex">
-              <span className="relative flex size-2">
-                <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-500/50" />
-                <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
-              </span>
-              <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                Ingestion active
-              </span>
-            </div>
-            <UserButton />
-          </div>
-        </div>
-      </header>
+      <Navbar />
 
       <main className="mx-auto max-w-[1440px] px-4 pt-8 pb-12 sm:px-6 sm:pt-10 lg:px-8">
-        <div className="mb-7 flex items-center gap-2 text-xs font-medium text-muted-foreground">
-          <span>Infrastructure</span>
-          <span className="text-border">/</span>
-          <span className="text-foreground">Sources</span>
-        </div>
+        <nav aria-label="Breadcrumb" className="dashboard-reveal mb-7">
+          <ol className="flex items-center gap-2 text-xs font-medium">
+            <li>
+              <Link
+                href="/dashboard"
+                className="text-muted-foreground transition-colors hover:text-foreground"
+              >
+                Dashboard
+              </Link>
+            </li>
+            <li aria-hidden="true" className="text-border">
+              /
+            </li>
+            <li aria-current="page" className="text-foreground">
+              Sources
+            </li>
+          </ol>
+        </nav>
 
         <div className="grid items-start gap-6 xl:grid-cols-[minmax(360px,0.9fr)_minmax(0,1.35fr)]">
-          <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+          <section className="dashboard-reveal dashboard-reveal-delay-1 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
             <div className="border-b border-border px-5 py-5 sm:px-6">
               <div className="flex items-start gap-3">
                 <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -230,6 +218,7 @@ function Page() {
                   <InputGroupInput
                     id="source_name"
                     placeholder="e.g. TechCrunch"
+                    required
                     value={newSource.source_name}
                     onChange={(e) =>
                       setNewSource({
@@ -255,6 +244,7 @@ function Page() {
                   <InputGroupInput
                     id="source_url"
                     placeholder="e.g. https://techcrunch.com"
+                    required
                     value={newSource.source_url}
                     onChange={(e) =>
                       setNewSource({ ...newSource, source_url: e.target.value })
@@ -304,9 +294,9 @@ function Page() {
                     <InputGroupAddon align="inline-start">
                       <Radio className="size-4" />
                     </InputGroupAddon>
-                    <InputGroupInput
+                    <select
                       id="source_type"
-                      placeholder="International or national"
+                      data-slot="input-group-control"
                       value={newSource.source_type}
                       onChange={(e) =>
                         setNewSource({
@@ -314,7 +304,14 @@ function Page() {
                           source_type: e.target.value,
                         })
                       }
-                    />
+                      className="h-full min-w-0 flex-1 rounded-none border-0 bg-transparent px-2.5 text-sm text-foreground outline-none focus-visible:ring-0"
+                    >
+                      <option value="" disabled>
+                        Select type
+                      </option>
+                      <option value="National">National</option>
+                      <option value="International">International</option>
+                    </select>
                   </InputGroup>
                 </Field>
 
@@ -392,7 +389,7 @@ function Page() {
             </form>
           </section>
 
-          <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+          <section className="dashboard-reveal dashboard-reveal-delay-2 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
             <div className="flex flex-col justify-between gap-4 border-b border-border px-5 py-5 sm:flex-row sm:items-center sm:px-6">
               <div className="flex items-start gap-3">
                 <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground">
@@ -442,51 +439,74 @@ function Page() {
                     return (
                       <article
                         key={`${source.source_name}-${index}`}
-                        className="group rounded-xl border border-border bg-background p-4 transition-colors hover:border-primary/20 hover:bg-muted/20"
+                        className="group rounded-xl border border-border bg-background p-4 shadow-sm transition-colors hover:border-primary/25"
                       >
-                        <div className="flex items-start gap-3">
+                        <div className="flex items-start gap-3.5">
                           <div
-                            className={`flex size-10 shrink-0 items-center justify-center rounded-xl border border-current/10 bg-muted/60 ${
+                            className={`flex size-11 shrink-0 items-center justify-center rounded-xl border border-current/10 bg-current/10 ${
                               scopeOption?.iconClass ?? "text-muted-foreground"
                             }`}
                           >
-                            <Icon className="size-4.5" />
+                            <Icon className="size-5" />
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <h3 className="truncate text-sm font-semibold">
+                              <h3 className="truncate font-heading text-base font-semibold">
                                 {source.source_name || "Untitled source"}
                               </h3>
                               <Badge variant="outline" className="text-[10px]">
                                 {source.source_scope}
                               </Badge>
                             </div>
-                            <a
-                              href={source.source_url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="mt-1 inline-flex max-w-full items-center gap-1 truncate text-xs text-muted-foreground transition-colors hover:text-primary"
-                            >
-                              <span className="truncate">
-                                {source.source_url || "No URL provided"}
-                              </span>
-                              {source.source_url && (
-                                <ArrowUpRight className="size-3 shrink-0" />
-                              )}
-                            </a>
-                            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
+                            {source.source_url ? (
+                              <a
+                                href={source.source_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="mt-1.5 inline-flex max-w-full items-center gap-1.5 truncate text-sm text-muted-foreground transition-colors hover:text-primary"
+                              >
+                                <span className="truncate">
+                                  {source.source_url}
+                                </span>
+                                <ArrowUpRight className="size-3.5 shrink-0" />
+                              </a>
+                            ) : (
+                              <p className="mt-1.5 text-sm text-muted-foreground">
+                                No URL provided
+                              </p>
+                            )}
+                            <dl className="mt-4 grid grid-cols-2 gap-x-5 gap-y-3 border-t border-border/70 pt-3 text-xs sm:grid-cols-3">
                               {source.source_type && (
-                                <span>{source.source_type}</span>
+                                <div className="min-w-0">
+                                  <dt className="text-[10px] font-medium text-muted-foreground">
+                                    Type
+                                  </dt>
+                                  <dd className="mt-0.5 truncate font-medium text-foreground">
+                                    {source.source_type}
+                                  </dd>
+                                </div>
                               )}
                               {source.nationality && (
-                                <span>{source.nationality}</span>
+                                <div className="min-w-0">
+                                  <dt className="text-[10px] font-medium text-muted-foreground">
+                                    Nationality
+                                  </dt>
+                                  <dd className="mt-0.5 truncate font-medium text-foreground">
+                                    {source.nationality}
+                                  </dd>
+                                </div>
                               )}
                               {source.crawl_pattern && (
-                                <span className="max-w-full truncate font-mono text-[11px]">
-                                  Pattern: {source.crawl_pattern}
-                                </span>
+                                <div className="min-w-0">
+                                  <dt className="text-[10px] font-medium text-muted-foreground">
+                                    Crawl pattern
+                                  </dt>
+                                  <dd className="mt-0.5 truncate font-mono text-[11px] text-foreground">
+                                    {source.crawl_pattern}
+                                  </dd>
+                                </div>
                               )}
-                            </div>
+                            </dl>
                           </div>
                           <Button
                             type="button"
