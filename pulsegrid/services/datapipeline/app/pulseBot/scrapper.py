@@ -7,6 +7,7 @@ import random
 import structlog
 import trafilatura
 import redis.asyncio as redis_asyncio
+from typing import Any
 from bson import ObjectId
 from newspaper import Article
 from curl_cffi.requests import AsyncSession, Response
@@ -37,6 +38,7 @@ class PulseBotScrapper:
         self.semaphore = asyncio.Semaphore(concurrency_limit)
         self.cache_key = 'pulsegrid:sources:article_meta_data:all'
         self.processed_urls_cache_key = 'pulsegrid:sources:scraper:processed_urls'
+        self.collection = db["ArticleURL"]
 
     def _processed_url_identity(self, crawl_object_id: str | ObjectId, url: str) -> str:
         return hashlib.sha256(f"{crawl_object_id}:{url}".encode()).hexdigest()

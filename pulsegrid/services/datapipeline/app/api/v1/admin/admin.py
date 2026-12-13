@@ -77,13 +77,11 @@ async def get_source(
 @router.get("/start-engine", response_model=ApiResponseSchema[str])
 async def start_pipeline_engine():
 
-    # Offload task to BullMQ queue
-    queue = get_queue('data_pipeline')
+    
     ## ALL the datapipeline Process that which we have to dooo, sequentially each step will be executeddddd
-
     #the job id of the parent , the outermost task that which gets executed at the end
     job_id = await enqueue_datapipeline_flow() #this will start the stepped background process
-
+    print("helooo")
     return ApiResponseSchema(
         status_code=200,
         message="Started the data pipeline engine.",
