@@ -41,6 +41,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pymongo.asynchronous.database import AsyncDatabase
 import structlog
 from core.logging import setup_logging
+from repository.pipelineErrorRepository import PipelineErrorRepository
 
 
 setup_logging()
@@ -74,6 +75,7 @@ class PulseGridDepthScorer:
         self.max_workers = max_workers
         self.chunk_size = chunk_size
         self.collection = self.db["articleMetaData"]
+        self.pipeline_errors = PipelineErrorRepository(db)
 
         # Entity labels ignored during compound phrase merging
         self.ignored_entities = {"DATE", "TIME", "ORDINAL"}
@@ -132,12 +134,12 @@ class PulseGridDepthScorer:
                 matched_count=matched,
                 modified_count=modified,
             )
-            return modified
+            return matched
 
         except BulkWriteError as bwe:
             # 3. Handle partial failures if `ordered=False` encounters specific document errors
             details = bwe.details
-            successful_modifications = details.get("nModified", 0)
+            successful_modifications = details.get("nMatched", 0)
             logger.warning(
                 "Bulk write completed with errors",
                 record_count=len(records),
@@ -366,18 +368,23 @@ class PulseGridDepthScorer:
 
                 # Fetch a controlled batch from MongoDB
                 cursor = (
-                    self.collection.find(query, {"body": 1})
+                    self.collection.find(query, {"body": 1, "title": 1, "url": 1})
                     .sort("_id", 1)
                     .limit(self.chunk_size)
                 )
                 
                 chunk = []
+                article_details: dict[str, dict[str, Any]] = {}
                 async for doc in cursor:
                     doc_id = str(doc.get("_id"))
                     text = doc.get("body") or doc.get("text", "")
                     
                     if text and text.strip():
                         chunk.append((doc_id, text))
+                        article_details[doc_id] = {
+                            "title": doc.get("title"),
+                            "url": doc.get("url"),
+                        }
                     
                     # Update the pagination anchor
                     last_seen_id = doc["_id"]
@@ -388,11 +395,33 @@ class PulseGridDepthScorer:
 
                 # Dispatch this exact chunk directly to the worker pool
                 task = loop.run_in_executor(pool, PulseGridDepthScorer.process_batch, chunk, self.batch_size, self.max_phrase_len, self.window_size) #handing the small chunks of the data to the saperate executor
-                scored_results = await task
+                try:
+                    scored_results = await task
+                except Exception as exc:
+                    for doc_id, _ in chunk:
+                        details = article_details[doc_id]
+                        await self.pipeline_errors.record_error(
+                            current_step="depth analysis",
+                            pipeline_error=f"Article depth analysis failed: {exc}",
+                            object_id=doc_id,
+                            article_title=details["title"],
+                            source_url=details["url"],
+                        )
+                    raise
                 
                 if scored_results:
-                    await self.save_scores_to_database(scored_results)
-                    total_processed += len(scored_results)
+                    saved_count = await self.save_scores_to_database(scored_results)
+                    if saved_count != len(scored_results):
+                        for result in scored_results:
+                            details = article_details[result["doc_id"]]
+                            await self.pipeline_errors.record_error(
+                                current_step="depth analysis",
+                                pipeline_error="Failed to save article depth-analysis results to the database",
+                                object_id=result["doc_id"],
+                                article_title=details["title"],
+                                source_url=details["url"],
+                            )
+                    total_processed += saved_count
 
         logger.info(
             "Completed depth scoring pipeline",

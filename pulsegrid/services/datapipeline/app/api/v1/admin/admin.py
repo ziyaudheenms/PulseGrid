@@ -1,16 +1,13 @@
 import os
 import structlog
-from pydantic import TypeAdapter    #Type Adapter is used to convert into pydantic modelss
 from fastapi import APIRouter, Depends, HTTPException, status, Response
 import redis.asyncio as redis_asyncio
 # from pymongo.asynchronous.database import AsyncDatabase
 
 
 from core.queue import get_queue
-from pulseBot.scrapper import PulseBotScrapper
-from core.database import get_database
-from pulseBot.crawler import PulseBotCrawler
-from schema.source_schema import SourceIds, SourceResponceSchema, SourceSchema, SourceCollection, CrawlObjectSchema, FinalOut
+from tasks.datapipeline_flow import enqueue_datapipeline_flow
+from schema.source_schema import SourceIds, SourceSchema, SourceCollection, FinalOut
 from service.sourceService import SourceService
 from api.deps import get_redis_client, get_source_service
 from core.logging import setup_logging
@@ -77,11 +74,28 @@ async def get_source(
 
 
 
+@router.get("/start-engine", response_model=ApiResponseSchema[str])
+async def start_pipeline_engine():
+
+    # Offload task to BullMQ queue
+    queue = get_queue('data_pipeline')
+    ## ALL the datapipeline Process that which we have to dooo, sequentially each step will be executeddddd
+
+    #the job id of the parent , the outermost task that which gets executed at the end
+    job_id = await enqueue_datapipeline_flow() #this will start the stepped background process
+
+    return ApiResponseSchema(
+        status_code=200,
+        message="Started the data pipeline engine.",
+        data=f"Job ID: {job_id}"
+    )
+
 @router.get("/crawl", response_model=ApiResponseSchema[str])
 async def implement_crawler():
 
     # Offload task to BullMQ queue
     queue = get_queue('data_pipeline')
+    
     job = await queue.add("implement_crawler", {})
 
     return ApiResponseSchema(
@@ -89,6 +103,7 @@ async def implement_crawler():
         message="Crawler task successfully enqueued.",
         data=f"Job ID: {job.id}"
     )
+
 
 @router.get("/scrap", response_model=ApiResponseSchema[str])
 async def implement_scrapper():
@@ -178,40 +193,65 @@ async def implement_summarization():
     )
 
 #this endpoint is used to view all the data that which has bee processed by the datapipeline.
-@router.get("/data/{last_seen_id}", response_class=ApiResponseSchema[FinalOut])
-async def view_final_report(
-    last_seen_id: int | None,
-    service: SourceService = Depends(get_source_service),
-    redis_client: redis_asyncio.Redis | None = Depends(get_redis_client)
+async def _load_final_report(
+    last_seen_id: str | None,
+    service: SourceService,
+    redis_client: redis_asyncio.Redis | None,
 ):
-    """
-        This endpoint is used in the admin side by the admin for viewin the finalized product from datapipeline.
-        #first check the redis , if not found just take it out the from db or using the result finalised
-    """
+    page_cache_key = (
+        f"{final_data_cache_key}:{last_seen_id or 'first'}"
+        if final_data_cache_key
+        else None
+    )
+    cached_sources = (
+        await redis_client.get(page_cache_key)
+        if redis_client and page_cache_key
+        else None
+    )
 
-    cached_sources = await redis_client.get(final_data_cache_key) if redis_client else None
-    
     if cached_sources:
         logger.info("successfully retrieved the data from cache")
-        return Response(content=cached_sources, media_type="application/json")   #Response object uses the starlette's inbuild to directly process the stringified json object (pydantic serialized) into the return format
-
+        return Response(content=cached_sources, media_type="application/json")
 
     final_out_data: dict | None = await service.get_final_outs(last_seen_id)
 
     if not final_out_data:
         raise HTTPException(
             status_code=status.HTTP_204_NO_CONTENT,
-            detail=f"Cant load the final_out_data"
+            detail="Cant load the final_out_data",
         )
-
 
     serialised_responce = ApiResponseSchema(
         status_code=200,
         message="Successfully retrieved all finalied data",
-        data=FinalOut(final_out_data=final_out_data['data'], last_seen_id=final_out_data['last_cursor'])       #SourceCollection expects like ---->    {"sources": [source1, source2, ...]} but  what we get is just a list kike  [source1, source2, ...] therefore wrap the sources with SourceCollection(sources=sources)
+        data=FinalOut(
+            final_out_data=final_out_data["data"],
+            last_cursor=final_out_data["last_seen_id"],
+        ),
     )
 
-    await redis_client.set(final_data_cache_key, serialised_responce.model_dump_json()) #.model_dump_json() is used to convert the pydantic serialized responce into stringified json responce so that to save into redis.
-    logger.info("successfully set the cached responce")
+    if redis_client and page_cache_key:
+        await redis_client.set(page_cache_key, serialised_responce.model_dump_json())
+        logger.info("successfully set the cached response for final collection page")
 
     return serialised_responce
+
+
+@router.get("/data", response_model=ApiResponseSchema[FinalOut])
+@router.get("/data/", response_model=ApiResponseSchema[FinalOut], include_in_schema=False)
+async def view_initial_final_report(
+    service: SourceService = Depends(get_source_service),
+    redis_client: redis_asyncio.Redis | None = Depends(get_redis_client),
+):
+    return await _load_final_report(None, service, redis_client)
+
+
+@router.get("/data/{last_seen_id}", response_model=ApiResponseSchema[FinalOut])
+async def view_final_report(
+    last_seen_id: str,
+    service: SourceService = Depends(get_source_service),
+    redis_client: redis_asyncio.Redis | None = Depends(get_redis_client),
+):
+    return await _load_final_report(last_seen_id, service, redis_client)
+
+## /status for getting the live time updates about the datapipeline

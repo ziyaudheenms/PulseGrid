@@ -28,7 +28,42 @@ class SourceRepository:
         if last_seen_id is not None:
             query["_id"] = {"$gt": ObjectId(last_seen_id)}
 
-        documents = await self.article_collection.find(query).sort("_id", 1).limit(25).to_list(length=25)
+        pipeline = [
+            {"$match": query},
+            {"$sort": {"_id": 1}},
+            {"$limit": 25},
+            {
+                "$lookup": {
+                    "from": "articleMetaData",
+                    "localField": "best_article_id",
+                    "foreignField": "_id",
+                    "as": "best_article",
+                }
+            },
+            {
+                "$unwind": {
+                    "path": "$best_article",
+                    "preserveNullAndEmptyArrays": True,
+                }
+            },
+            {
+                "$project": {
+                    "_id": 1,
+                    "cluster_id": 1,
+                    "collection_title": "$best_article.title",
+                    "category": 1,
+                    "article_no": 1,
+                    "created_at": 1,
+                    "final_collection_score": 1,
+                    "popularity_factor": 1,
+                    "quality_factor": 1,
+                    "unified_summary": 1,
+                }
+            },
+        ]
+        cursor = await self.article_collection.aggregate(pipeline)
+        documents = await cursor.to_list(length=25)
+
         next_last_seen_id = str(documents[-1]["_id"]) if documents else last_seen_id
         return {"data": documents, "last_seen_id": next_last_seen_id}
 

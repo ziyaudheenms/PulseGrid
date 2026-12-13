@@ -15,6 +15,7 @@ from sentence_transformers import SentenceTransformer
 
 from core.logging import setup_logging
 from schema.source_schema import SourceScope
+from repository.pipelineErrorRepository import PipelineErrorRepository
 
 setup_logging()
 logger = structlog.get_logger()
@@ -35,6 +36,7 @@ class PulseBaitAnalysis:
             raise ValueError("max_retries must be greater than zero")
 
         self.collection = db["articleMetaData"]
+        self.pipeline_errors = PipelineErrorRepository(db)
         self.semaphore = asyncio.Semaphore(concurrency_limit)
         self.max_retries = max_retries
         self.transformer = SentenceTransformer(transformer_model)
@@ -66,6 +68,7 @@ class PulseBaitAnalysis:
             projection = {
                 "title": 1,
                 "body": 1,  # or "content" depending on your schema field name
+                "url": 1,
             }
 
             cursor = (
@@ -87,7 +90,8 @@ class PulseBaitAnalysis:
                     batch_articles.append({
                         "doc_id": doc_id,
                         "title": title,
-                        "body": text
+                        "body": text,
+                        "url": doc.get("url"),
                     })   
 
 
@@ -203,13 +207,43 @@ class PulseBaitAnalysis:
         #generating the task and shooting up with asyncio
         tasks = [self._analyze_article(article) for article in articles]
         results = await asyncio.gather(*tasks, return_exceptions=True)
+        for article, result in zip(articles, results):
+            if isinstance(result, asyncio.CancelledError):
+                raise result
+            if isinstance(result, BaseException):
+                await self.pipeline_errors.record_error(
+                    current_step="clickbait analysis",
+                    pipeline_error=f"Unexpected article analysis failure: {result}",
+                    object_id=article.get("doc_id"),
+                    article_title=article.get("title"),
+                    source_url=article.get("url"),
+                )
+
         logger.info(
             "Completed the genunity scoring of current batch",
             batch_id = batch_id,
             batch_size = len(articles)
         )
         #we will forward the request to implement the bulk update of the genunity scores
-        bool_result = await self.bulk_updation_db(results)  #if all the valid articles are updated with the genunity score we will get true or false will be returned
+        valid_results = [
+            result if isinstance(result, dict) else None
+            for result in results
+        ]
+        bool_result = await self.bulk_updation_db(valid_results)  #if all the valid articles are updated with the genunity score we will get true or false will be returned
+        if not bool_result:
+            for result in valid_results:
+                if result:
+                    article = next(
+                        (item for item in articles if item["doc_id"] == result["doc_id"]),
+                        {},
+                    )
+                    await self.pipeline_errors.record_error(
+                        current_step="clickbait analysis",
+                        pipeline_error="Failed to save article analysis results to the database",
+                        object_id=result["doc_id"],
+                        article_title=article.get("title"),
+                        source_url=article.get("url"),
+                    )
         logger.info(
             "Completed the DB updation of current batch",
             batch_id = batch_id,
@@ -227,6 +261,12 @@ class PulseBaitAnalysis:
                     "Skipping clickbait analysis for article without a title",
                     article_id=article.get("doc_id"),
                 )
+                await self.pipeline_errors.record_error(
+                    current_step="clickbait analysis",
+                    pipeline_error="Article has no title for clickbait analysis",
+                    object_id=article.get("doc_id"),
+                    source_url=article.get("url"),
+                )
                 return None
 
             if not isinstance(body, str) or not body.strip():
@@ -234,6 +274,13 @@ class PulseBaitAnalysis:
                     "Skipping clickbait analysis for article without a body",
                     title=title,
                     article_id=article.get("doc_id"),
+                )
+                await self.pipeline_errors.record_error(
+                    current_step="clickbait analysis",
+                    pipeline_error="Article has no body for clickbait analysis",
+                    object_id=article.get("doc_id"),
+                    article_title=title,
+                    source_url=article.get("url"),
                 )
                 return None
 
@@ -248,11 +295,24 @@ class PulseBaitAnalysis:
                     title=title,
                     article_id=article.get("doc_id"),
                 )
+                await self.pipeline_errors.record_error(
+                    current_step="clickbait analysis",
+                    pipeline_error="No sentences could be extracted for clickbait analysis",
+                    object_id=article.get("doc_id"),
+                    article_title=title,
+                    source_url=article.get("url"),
+                )
                 return None
 
             article_id = article.get("doc_id")
             if article_id is None:
                 logger.error("Cannot save genuinity score for article without an ID", title=title)
+                await self.pipeline_errors.record_error(
+                    current_step="clickbait analysis",
+                    pipeline_error="Missing article ID for clickbait analysis",
+                    article_title=title,
+                    source_url=article.get("url"),
+                )
                 return None
 
             loop = asyncio.get_running_loop()
@@ -287,6 +347,13 @@ class PulseBaitAnalysis:
                     "Unable to generate clickbait-analysis embeddings after retries",
                     title=title,
                     article_id=article.get("doc_id"),
+                )
+                await self.pipeline_errors.record_error(
+                    current_step="clickbait analysis",
+                    pipeline_error="Embedding generation failed after all retries",
+                    object_id=article_id,
+                    article_title=title,
+                    source_url=article.get("url"),
                 )
                 return None
 

@@ -76,7 +76,7 @@ console = Console()
 PRODUCT_NAME = "PULSEGRID ENGINE"
 PRODUCT_DESC = "Automated Data Extraction & Distributed Web Crawler Pipeline"
 WORKER_NAME = "data_pipeline"
-CONCURRENCY = 5
+CONCURRENCY = 1
 ENVIRONMENT = os.getenv("ENVIRONMENT", "development").upper()
 REDIS_HOST = "upstash-redis.io"
 

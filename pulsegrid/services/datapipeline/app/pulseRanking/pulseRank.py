@@ -15,6 +15,7 @@ from pymongo.errors import BulkWriteError
 from pymongo.asynchronous.database import AsyncDatabase
 
 from core.logging import setup_logging
+from repository.pipelineErrorRepository import PipelineErrorRepository
 
 setup_logging()
 logger = structlog.get_logger()
@@ -35,6 +36,7 @@ class PulseRank:
 
         self.collection = db["articleCollection"]
         self.article_collection = db["articleMetaData"]
+        self.pipeline_errors = PipelineErrorRepository(db)
         self.semaphore = asyncio.Semaphore(concurrency_limit)
         self.max_retries = max_retries
         self.batch_size = batch_size
@@ -76,6 +78,16 @@ class PulseRank:
         return self.max_depth, self.min_depth
 
     async def rank_collections(self) -> bool:
+        try:
+            return await self._run_ranking()
+        except Exception as exc:
+            await self.pipeline_errors.record_error(
+                current_step="ranking",
+                pipeline_error=f"Ranking pipeline stopped unexpectedly: {exc}",
+            )
+            raise
+
+    async def _run_ranking(self) -> bool:
         """
         We will be implementing the fetching of the records from the collection with the cursor based approch
         """
@@ -198,7 +210,8 @@ class PulseRank:
         reports: list[dict[str, Any]] = []
         failed_collections = False
         #filtering out the error returned task responce and only adding the succedded ones to the reports list
-        for result in results:
+        for collection_document, result in zip(collection_documents, results):
+            collection_id = collection_document.get("_id")
             if isinstance(result, BaseException):
                 if isinstance(result, asyncio.CancelledError):
                     raise result
@@ -206,10 +219,25 @@ class PulseRank:
                 logger.error(
                     "Failed to rank collection",
                     batch_id=batch_id,
+                    collection_id=collection_id,
                     error=str(result),
+                )
+                await self.pipeline_errors.record_error(
+                    current_step="ranking",
+                    pipeline_error=f"Collection ranking failed: {result}",
+                    object_id=str(collection_id) if collection_id is not None else None,
+                    is_collection_error=True,
                 )
             elif result is not None:
                 reports.append(result)
+            else:
+                failed_collections = True
+                await self.pipeline_errors.record_error(
+                    current_step="ranking",
+                    pipeline_error="Collection has no articles to rank",
+                    object_id=str(collection_id) if collection_id is not None else None,
+                    is_collection_error=True,
+                )
 
         logger.info(
             "Completed ranking for batch",
@@ -224,6 +252,14 @@ class PulseRank:
             collection_analysis_reports=reports,
             batch_id=batch_id,
         )
+        if not bool_result:
+            for report in reports:
+                await self.pipeline_errors.record_error(
+                    current_step="ranking",
+                    pipeline_error="Failed to save collection ranking results to the database",
+                    object_id=str(report["_id"]),
+                    is_collection_error=True,
+                )
 
         logger.info(
             "Completed the updation in the db for the batch",

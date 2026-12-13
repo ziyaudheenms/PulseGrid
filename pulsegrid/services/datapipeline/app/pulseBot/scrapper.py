@@ -16,6 +16,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from pulseBot.pulse_profiles import PROFILES
 from schema.source_schema import CrawlObjectSchema
 from core.logging import setup_logging
+from repository.pipelineErrorRepository import PipelineErrorRepository
 
 setup_logging()
 logger = structlog.get_logger()
@@ -29,6 +30,7 @@ class PulseBotScrapper:
         max_retries: int = 3,
     ) -> None:
         self.db = db
+        self.pipeline_errors = PipelineErrorRepository(db)
         self.redis = redis
         self.max_retries = max_retries 
         self.profiles = PROFILES 
@@ -65,6 +67,7 @@ class PulseBotScrapper:
                 return True
 
             browser_profile = random.choice(self.profiles)
+            last_error = "Scraping failed without a successful attempt"
             
             for attempt in range(1, self.max_retries + 1):
                 try:
@@ -85,6 +88,18 @@ class PulseBotScrapper:
 
                         title_of_the_article = article.title
                         body_of_the_article = trafilatura.extract(response.text)
+                        if not title_of_the_article or not body_of_the_article:
+                            last_error = "Article extraction returned no title or body"
+                            logger.warning(
+                                last_error,
+                                url=url,
+                                source_id=crawl_object.source_id,
+                                attempt=attempt,
+                            )
+                            if attempt < self.max_retries:
+                                backoff = (2 ** attempt) + random.uniform(0.1, 0.5)
+                                await asyncio.sleep(backoff)
+                            continue
 
                         article_metadata = {
                             "crawl_object_id": crawl_object_id or crawl_object.source_id,
@@ -138,13 +153,17 @@ class PulseBotScrapper:
                             return True
 
                         logger.warning(f"Failed to write article metadata to DB (attempt {attempt})", url=url, source_id=crawl_object.source_id)
+                        last_error = "Failed to save article metadata to the database"
 
                     else:
+                        last_error = f"HTTP {response.status_code} while scraping article"
                         logger.warning(f"HTTP status {response.status_code} received", url=url, source_id=crawl_object.source_id)
 
                 except RequestsError as req_err:
+                    last_error = f"Network error while scraping article: {req_err}"
                     logger.error(f"Network error on attempt {attempt}: {req_err}", url=url, source_id=crawl_object.source_id)
                 except Exception as e:
+                    last_error = f"Unexpected error while scraping article: {e}"
                     logger.error(f"Unexpected error on attempt {attempt}: {e}", url=url, source_id=crawl_object.source_id)
 
                 # Exponential backoff delay before retrying
@@ -154,6 +173,11 @@ class PulseBotScrapper:
                     await asyncio.sleep(backoff)
 
             logger.error("Failed to scrape URL after max retries", url=url, source_id=crawl_object.source_id)
+            await self.pipeline_errors.record_error(
+                current_step="scraping",
+                pipeline_error=last_error,
+                source_url=url,
+            )
             return False
 
     async def scrap_the_URL(self, session: AsyncSession, crawl_object: CrawlObjectSchema) -> bool:

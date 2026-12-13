@@ -21,6 +21,7 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 from bson import ObjectId
 from core.logging import setup_logging
+from repository.pipelineErrorRepository import PipelineErrorRepository
 
 setup_logging()
 logger = structlog.get_logger()
@@ -35,6 +36,7 @@ class PulseClassify:
         self.db = db
         self.Groupcollection = self.db["articleCollection"]
         self.articleCollection = self.db["articleMetaData"]
+        self.pipeline_errors = PipelineErrorRepository(db)
         self.similarity_threshold = threshold  # Define a threshold for cosine similarity to consider articles as similar
 
 
@@ -58,6 +60,10 @@ class PulseClassify:
                     object_id_refs.append(ObjectId(aid))
                 else:
                     logger.error("Invalid article ObjectId in classification cluster", category=category, cluster_id=cluster_id, article_id=aid)
+                    await self.pipeline_errors.record_error(
+                        current_step="classification",
+                        pipeline_error=f"Invalid article ID in classification cluster: {aid}",
+                    )
 
             cluster_grps.append({
                 "cluster_id": int(cluster_id),  # <-- Explicitly cast to native Python int
@@ -80,6 +86,10 @@ class PulseClassify:
                 )
             except Exception as exc:
                 logger.error("Failed to insert article classification clusters", category=category, error=str(exc), exc_info=True)
+                await self.pipeline_errors.record_error(
+                    current_step="classification",
+                    pipeline_error=f"Failed to insert article classification clusters: {exc}",
+                )
                 return
 
         if articles_ids_to_update:
@@ -96,6 +106,10 @@ class PulseClassify:
                 )
             except Exception as exc:
                 logger.error("Failed to update classified article status", category=category, error=str(exc), exc_info=True)
+                await self.pipeline_errors.record_error(
+                    current_step="classification",
+                    pipeline_error=f"Failed to update classified article status: {exc}",
+                )
                 return
 
 
@@ -106,6 +120,10 @@ class PulseClassify:
         """
         if not embeddings or not article_ids:
             logger.error("Cannot classify articles with empty embeddings or article IDs", embedding_count=len(embeddings), article_id_count=len(article_ids))
+            await self.pipeline_errors.record_error(
+                current_step="classification",
+                pipeline_error="Cannot classify articles with empty embeddings or article IDs",
+            )
             return
 
         if len(embeddings) != len(article_ids):
@@ -114,6 +132,10 @@ class PulseClassify:
                 embedding_count=len(embeddings),
                 article_id_count=len(article_ids),
             )
+            await self.pipeline_errors.record_error(
+                current_step="classification",
+                pipeline_error="Embedding and article ID counts do not match",
+            )
             return
 
         #convert all this embeddings to numpy array for the further operations
@@ -121,6 +143,10 @@ class PulseClassify:
             embeddings_array = np.array(embeddings, dtype=np.float32)
         except (TypeError, ValueError) as exc:
             logger.error("Failed to convert article embeddings to NumPy array", error=str(exc), exc_info=True)
+            await self.pipeline_errors.record_error(
+                current_step="classification",
+                pipeline_error=f"Failed to convert article embeddings: {exc}",
+            )
             return
 
         #now we have to perform the calculate the simularity globally for all the articles simultnaeously, for that we will use the dot product of the embeddings with its transpose to get the cosine similarity matrix
@@ -135,13 +161,14 @@ class PulseClassify:
 
         # Exclude self-similarity (the 1.0s on the diagonal) to check true pair similarities
         flat_sims = similarity_matrix[~np.eye(similarity_matrix.shape[0], dtype=bool)]
-        logger.info(
-            "Actual Similarity Stats",
-            min=float(np.min(flat_sims)),
-            max=float(np.max(flat_sims)),
-            mean=float(np.mean(flat_sims)),
-            median=float(np.median(flat_sims))
-        )
+        if flat_sims.size:
+            logger.info(
+                "Actual Similarity Stats",
+                min=float(np.min(flat_sims)),
+                max=float(np.max(flat_sims)),
+                mean=float(np.mean(flat_sims)),
+                median=float(np.median(flat_sims))
+            )
 
         #convert them into True False for further cals
 
@@ -192,6 +219,10 @@ class PulseClassify:
             )
         except Exception as exc:
             logger.error("Failed to query article embeddings", category=category, error=str(exc), exc_info=True)
+            await self.pipeline_errors.record_error(
+                current_step="classification",
+                pipeline_error=f"Failed to query article embeddings: {exc}",
+            )
             return [], []
 
         embeddings = []
@@ -204,6 +235,10 @@ class PulseClassify:
                     article_ids.append(document["_id"])
         except Exception as exc:
             logger.error("Failed while reading article embeddings", category=category, error=str(exc), exc_info=True)
+            await self.pipeline_errors.record_error(
+                current_step="classification",
+                pipeline_error=f"Failed while reading article embeddings: {exc}",
+            )
             return [], []
         
         logger.info(

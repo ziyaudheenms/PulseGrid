@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
 class SourceScope(str, Enum):
     TECHNICAL = 'Technical'
+    SPORTS = 'Sports'
     GAMING = 'Gaming'
     CINEMA = 'Cinema'
 

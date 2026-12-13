@@ -24,6 +24,7 @@ from pulseBot.pulse_profiles import PROFILES
 from .schema import BrowserProfile
 from core.logging import setup_logging
 from schema.source_schema import SourceResponceSchema
+from repository.pipelineErrorRepository import PipelineErrorRepository
 
 setup_logging()
 logger = structlog.get_logger()
@@ -38,6 +39,7 @@ class PulseBotCrawler:
         ):
 
         self.db = db
+        self.pipeline_errors = PipelineErrorRepository(db)
         self.profiles = PROFILES
         self.max_retries = max_retries
         self.semaphore = asyncio.Semaphore(concurrency_limit)  # semaphore is a asyncio method used in python that is used to control the no of asyncio connections that is been issued by the OS at a time.
@@ -49,6 +51,7 @@ class PulseBotCrawler:
         #session is used to persist the cokkies or other details of the request and the browser which helps to hit with same config in retries.
         async with self.semaphore:  #self.semaphore controls the simultaneous request opening by the given count
             #implementing the retry mechanism , if the fucntion doesnt gets its return it will loop again
+            last_error = "Crawling failed without a successful attempt"
             for attempt in range(self.max_retries):
                 browser_profile = random.choice(self.profiles) # selects a ransom browser profile for each saperate URL
 
@@ -63,8 +66,8 @@ class PulseBotCrawler:
                         #encoding the regex pattern to identify the pattern matching
                         pattern_str = source.crawl_pattern
                         # If the DB returned literal escaped backslashes '\\', unescape them:
-                        if "\\\\" in pattern_str or "\\d" in pattern_str:
-                            pattern_str = pattern_str.encode("utf-8").decode("unicode_escape")
+                        if "\\\\" in pattern_str:
+                            pattern_str = pattern_str.replace("\\\\", "\\")
 
                         regex_website_pattern = re.compile(pattern_str)
 
@@ -120,16 +123,20 @@ class PulseBotCrawler:
                              return True
                         
                         logger.info(f"failed to add the article urls into DB of website url-{source.source_url} attempt-{attempt}")
-                        return False
+                        last_error = "Failed to save crawled article URLs to the database"
 
                     if response.status_code in (429, 502, 503):
                             logger.warning(f"RATE LIMITED ({response.status_code}) on {source.source_url}. Retrying...")    
+                            last_error = f"HTTP {response.status_code} while crawling source"
                     else:
                         logger.warning(f"HTTP {response.status_code} for {source.source_url}")
+                        last_error = f"HTTP {response.status_code} while crawling source"
                         # return ScrapeResult(url, response.status_code, None, f"HTTP Status {response.status_code}")
                 except RequestsError as req_err:
+                        last_error = f"Network error while crawling source: {req_err}"
                         logger.error(f"Network error on attempt {attempt+1} for {source.source_url}: {req_err}")
                 except Exception as e:
+                    last_error = f"Unexpected error while crawling source: {e}"
                     logger.error(f"Unexpected error on attempt {attempt+1} for {source.source_url}: {e}") 
 
                 #implementing a pause in between so that to feel human like and to prevent from the rate limting or blockings
@@ -139,6 +146,11 @@ class PulseBotCrawler:
                 await asyncio.sleep(backoff)
 
             logger.info(f"Unfortunate , pulseBot is unbale to crawl {source.source_url}, max retries exceeded the limits!")
+            await self.pipeline_errors.record_error(
+                current_step="crawling",
+                pipeline_error=last_error,
+                source_url=source.source_url,
+            )
             return False
 
     async def fetch_urls(self, sources:list[SourceResponceSchema]):
@@ -159,6 +171,16 @@ class PulseBotCrawler:
               results = await asyncio.gather(
                 *tasks, return_exceptions=True   
               )
+
+              for source, result in zip(sources, results):
+                   if isinstance(result, asyncio.CancelledError):
+                        raise result
+                   if isinstance(result, BaseException):
+                        await self.pipeline_errors.record_error(
+                            current_step="crawling",
+                            pipeline_error=f"Crawl task failed unexpectedly: {result}",
+                            source_url=source.source_url,
+                        )
 
               logger.info(f"completed the crawling function here the results are" , result = results)
 

@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 import structlog
 from fastapi.exceptions import RequestValidationError
 from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 import redis.asyncio as redis_asyncio
 

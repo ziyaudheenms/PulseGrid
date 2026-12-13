@@ -23,6 +23,7 @@ from sumy.parsers.plaintext import PlaintextParser
 from sumy.summarizers.lex_rank import LexRankSummarizer
 from sumy.utils import get_stop_words
 
+from repository.pipelineErrorRepository import PipelineErrorRepository
 from PulseAgent.formatted_structure_schema.mutli_agent_summarizer import (
     ArticleDetailsResponseSchema,
     DissimilaritiesResponseSchema,
@@ -431,6 +432,7 @@ class PulseSummarizer:
         self.min_gemini_interval = min_gemini_interval
         self.collection = db["articleCollection"]
         self.article_collection = db["articleMetaData"]
+        self.pipeline_errors = PipelineErrorRepository(db)
         self.gemini_model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
 
         resolved_keys = [os.getenv('GOOGLE_API_KEY_1'),os.getenv('GOOGLE_API_KEY_2')]
@@ -844,18 +846,32 @@ class PulseSummarizer:
         reports: list[dict[str, Any]] = []
         failed_collection_count = 0
 
-        for result in results:
+        for collection_document, result in zip(collection, results):
+            collection_id = collection_document.get("_id")
             if isinstance(result, BaseException):
                 failed_collection_count += 1
                 logger.error(
                     "Failed to summarize collection due to an exception",
                     batch_id=batch_id,
+                    collection_id=str(collection_id),
                     error=str(result),
+                )
+                await self.pipeline_errors.record_error(
+                    current_step="summarization",
+                    pipeline_error=f"Collection summarization failed: {result}",
+                    object_id=str(collection_id) if collection_id is not None else None,
+                    is_collection_error=True,
                 )
             elif result is not None:
                 reports.append(result)
             else:
                 failed_collection_count += 1
+                await self.pipeline_errors.record_error(
+                    current_step="summarization",
+                    pipeline_error="Summary generation failed after LLM retries and local fallback",
+                    object_id=str(collection_id) if collection_id is not None else None,
+                    is_collection_error=True,
+                )
 
         failed_collections = failed_collection_count > 0
 
@@ -869,6 +885,14 @@ class PulseSummarizer:
         )
 
         batch_success = await self.sync_to_db(records=reports, batch_id=batch_id)
+        if not batch_success:
+            for report in reports:
+                await self.pipeline_errors.record_error(
+                    current_step="summarization",
+                    pipeline_error="Failed to save collection summary to the database",
+                    object_id=str(report["_id"]),
+                    is_collection_error=True,
+                )
 
         logger.info(
             "Completed summarization and database update for the batch",
@@ -880,6 +904,16 @@ class PulseSummarizer:
         return batch_success
 
     async def start_the_summarizer(self) -> bool:
+        try:
+            return await self._run_summarizer()
+        except Exception as exc:
+            await self.pipeline_errors.record_error(
+                current_step="summarization",
+                pipeline_error=f"Summarization pipeline stopped unexpectedly: {exc}",
+            )
+            raise
+
+    async def _run_summarizer(self) -> bool:
         """Fetches collection records batch by batch using cursor pagination."""
         last_seen_id: ObjectId | None = None
         batch_final_processing_result: list[bool] = []

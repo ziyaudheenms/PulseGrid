@@ -11,6 +11,7 @@ class SourceScope(str, Enum):
     TECHNICAL = 'Technical'
     SPORTS = 'Sports'
     CINEMA = 'Cinema'
+    GAMING = 'Gaming'
 
 PyObjectId = Annotated[str, BeforeValidator(str)]
 
@@ -138,18 +139,35 @@ class FinalCollectionData(BaseModel):
     cluster_id: int
     category: SourceScope
     article_no: int
-    article_ids: list[PyObjectId] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))  #timezone.utc is used so in order to get the geographical data along with the timestamp
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     best_article_id: Optional[PyObjectId] = Field(None)
     final_collection_score: float
     popularity_factor: int
     quality_factor: float
+    unified_summary: str
+    article_ids: list[PyObjectId] = Field(default_factory=list)
     dissimilarities: list[DissimilaritiesSchema] = Field(default_factory=list)
     shared_facts: list[str] = Field(default_factory=list)
-    unified_summary: str
     article_details: list[ArticleMetaData] = Field(default_factory=list)
     chatPrompt: str
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+        arbitrary_types_allowed=True,
+    )
+
+class FinalCollectionListItem(BaseModel):
+    id: Optional[PyObjectId] = Field(alias="_id", default=None)
+    cluster_id: int
+    collection_title: str | None = None
+    category: SourceScope
+    article_no: int
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    final_collection_score: float
+    popularity_factor: int
+    quality_factor: float
+    unified_summary: str
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -161,4 +179,18 @@ class FinalOut(BaseModel):
     Isn used to cover up the final out with the cursor for next batch
     """
     last_cursor: str | None 
-    final_out_data: list[FinalCollectionData] = Field(default_factory=list) 
+    final_out_data: list[FinalCollectionListItem] = Field(default_factory=list)
+
+class PipeLineError(BaseModel):
+    id: Optional[PyObjectId] = Field(alias="_id", default=None)
+    current_step: str
+    pipeline_error: str
+    source_url: str | None = None
+    object_id: Optional[PyObjectId] = None
+    article_title: str | None = None
+    is_collection_error: bool = False
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+        arbitrary_types_allowed=True,
+    )

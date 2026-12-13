@@ -29,6 +29,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from schema.source_schema import ArticleMetaData
 from core.logging import setup_logging
 from bson import ObjectId
+from repository.pipelineErrorRepository import PipelineErrorRepository
 
 
 setup_logging()
@@ -47,6 +48,7 @@ class PulseCleanEmbedd():
         ):
 
         self.db = db
+        self.pipeline_errors = PipelineErrorRepository(db)
         self.semaphore = asyncio.Semaphore(concurrency_limit)   #semaphore of asyncio is used to handle the no of concurrent request to shoot up from the OS
         self.retry = max_retries
         # self.redis = redis
@@ -130,6 +132,13 @@ class PulseCleanEmbedd():
 
             if not vector_list:
                 logger.error("Cant find the vector embedding of this document", url=article.url, crawl_id=article.crawl_object_id, id= article.id)
+                await self.pipeline_errors.record_error(
+                    current_step="embedding",
+                    pipeline_error="Embedding generation failed after all retries",
+                    object_id=article.id,
+                    article_title=article.title,
+                    source_url=article.url,
+                )
                 return
 
 
@@ -138,10 +147,23 @@ class PulseCleanEmbedd():
                 query_id = ObjectId(str(article.id)) if article.id else None
             except Exception as e:
                 logger.error("Invalid ObjectId format", id=article.id, error=str(e))
+                await self.pipeline_errors.record_error(
+                    current_step="embedding",
+                    pipeline_error=f"Invalid article ID: {e}",
+                    object_id=article.id,
+                    article_title=article.title,
+                    source_url=article.url,
+                )
                 return
 
             if not query_id:
                 logger.error("Missing article ID", url=article.url)
+                await self.pipeline_errors.record_error(
+                    current_step="embedding",
+                    pipeline_error="Missing article ID; embedding cannot be saved",
+                    article_title=article.title,
+                    source_url=article.url,
+                )
                 return
 
 
@@ -159,6 +181,13 @@ class PulseCleanEmbedd():
                 )
                 if updated_article_record.matched_count == 0:
                     logger.error("No matching document is found", url=article.url, crawl_id=article.crawl_object_id, id= article.id)
+                    await self.pipeline_errors.record_error(
+                        current_step="embedding",
+                        pipeline_error="Article record was not found when saving its embedding",
+                        object_id=article.id,
+                        article_title=article.title,
+                        source_url=article.url,
+                    )
                     return
 
                 logger.info("successfully embedded the article", url=article.url, crawl_id=article.crawl_object_id, id= article.id)
@@ -166,6 +195,13 @@ class PulseCleanEmbedd():
             
             except Exception as db_err:
                 logger.error("Database update failed for this article", url=article.url, crawl_id=article.crawl_object_id, id= article.id)
+                await self.pipeline_errors.record_error(
+                    current_step="embedding",
+                    pipeline_error=f"Database update failed while saving embedding: {db_err}",
+                    object_id=article.id,
+                    article_title=article.title,
+                    source_url=article.url,
+                )
                 return   
 
     
@@ -179,6 +215,18 @@ class PulseCleanEmbedd():
         tasks = [self.embedd_content(article) for article in articles]
 
         results = await asyncio.gather(*tasks, return_exceptions=True)
+
+        for article, result in zip(articles, results):
+            if isinstance(result, asyncio.CancelledError):
+                raise result
+            if isinstance(result, BaseException):
+                await self.pipeline_errors.record_error(
+                    current_step="embedding",
+                    pipeline_error=f"Unexpected article embedding failure: {result}",
+                    object_id=article.id,
+                    article_title=article.title,
+                    source_url=article.url,
+                )
 
         logger.info("Completed the embedding of the current batch", result=results, batch = batch_no)
         return results

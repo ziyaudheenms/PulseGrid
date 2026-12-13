@@ -4,8 +4,10 @@ This module is used to handle the routing of the tasks with the datapipeline tas
 
 """
 from typing import Any
+import os
 
 import structlog
+import redis.asyncio as redis_asyncio
 from bullmq import Job
 
 from tasks.cleaning import (
@@ -17,11 +19,38 @@ from tasks.cleaning import (
     implement_summarization_handler,
 )
 from core.logging import setup_logging
+from core.config import settings
 from tasks.data_fetch import implement_crawler_handler, implement_scrapper_handler
 
 
 setup_logging()
 logger = structlog.get_logger()
+
+PIPELINE_STATUS_BY_JOB = {
+    "implement_crawler": "crawling sources",
+    "implement_scrapper": "scraping articles",
+    "implement_embedding": "embedding articles",
+    "implement_classification": "classification",
+    "implement_clickbait": "clickbait genunity analysis",
+    "implement_depth_analysis": "depth analysis",
+    "implement_ranking": "ranking collections",
+    "implement_summarization": "summarizing collections",
+}
+
+
+async def update_deployment_status(status: str) -> None:
+    redis_client = None
+    try:
+        redis_client = redis_asyncio.from_url(
+            url=os.getenv("DATAPIPELINE_REDIS_TCP_URL") or "",
+            password=os.getenv("DATAPIPELINE_REDIS_REST_TOKEN") or "",
+        )
+        await redis_client.set(settings.deployment_status_cache_key, status)
+    except Exception:
+        logger.exception("Failed to update deployment status", status=status)
+    finally:
+        if redis_client:
+            await redis_client.close()
 
 
 async def route_fetch_task(job:Job, token:str) -> Any:
@@ -30,6 +59,10 @@ async def route_fetch_task(job:Job, token:str) -> Any:
     """
     logger.info(f"Got a task, looking for the function suitable to execute this. Job name: {job.name}")
 
+    job_data = job.data if isinstance(job.data, dict) else {}
+    status = PIPELINE_STATUS_BY_JOB.get(job.name) or job_data.get("stageLabel")
+    if status:
+        await update_deployment_status(status)
 
     if job.name == "implement_crawler":
         logger.info("MATCHED: implement_crawler", job_name=job.name)
@@ -54,4 +87,6 @@ async def route_fetch_task(job:Job, token:str) -> Any:
         return await implement_ranking_handler(job)
     elif job.name == "implement_summarization":
         logger.info("MATCHED: implement_summarization", job_name=job.name)
-        return await implement_summarization_handler(job)
+        result = await implement_summarization_handler(job)
+        await update_deployment_status("deployed successfully")
+        return result
