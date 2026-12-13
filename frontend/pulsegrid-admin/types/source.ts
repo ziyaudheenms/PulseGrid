@@ -1,4 +1,4 @@
-export type source_scope = "Technical" | "Sports" | "Cinema";
+export type source_scope = "Technical" | "Sports" | "Cinema" | "Gaming";
 
 
 export interface Source {

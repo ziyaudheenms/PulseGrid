@@ -10,6 +10,7 @@ import {
   Code,
   Film,
   Fingerprint,
+  Gamepad2,
   Globe,
   Home,
   Layers,
@@ -26,7 +27,6 @@ import {
   createSource,
   listTheSources,
   removeTheCreateStoreSource,
-  triggerEmbedding,
   updateCreateStore,
 } from "@/features/sourceSlice"
 import { useAppDispatch, useAppSelector } from "@/lib/redux/hook"
@@ -76,6 +76,15 @@ const scopeOptions: {
     activeClass:
       "border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300",
     iconClass: "text-fuchsia-600 dark:text-fuchsia-400",
+  },
+  {
+    id: "Gaming",
+    label: "Gaming",
+    description: "Games & esports",
+    icon: Gamepad2,
+    activeClass:
+      "border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300",
+    iconClass: "text-violet-600 dark:text-violet-400",
   },
 ]
 
@@ -136,16 +145,16 @@ function Page() {
   const uploadTheSources = async () => {
     const clerkJwtToken = await getToken()
 
-    // dispatch(
-    //   createSource({
-    //     token: clerkJwtToken || "",
-    //   })
-    // )
     dispatch(
-      triggerEmbedding({
+      createSource({
         token: clerkJwtToken || "",
       })
     )
+    // dispatch(
+    //   triggerEmbedding({
+    //     token: clerkJwtToken || "",
+    //   })
+    // )
     // alert("Sources have been submitted for ingestion. You can check the ingestion status in the Ingestion tab.")
     // // dispatch(
     // //   listTheSources({
@@ -341,11 +350,11 @@ function Page() {
                 </Field>
               </div>
 
-              <fieldset>
+              <fieldset className="min-w-0">
                 <legend className="mb-2 text-sm font-medium">
                   Source scope
                 </legend>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="no-scrollbar grid w-full min-w-0 grid-flow-col auto-cols-[10rem] gap-2 overflow-x-auto scroll-smooth pb-2">
                   {scopeOptions.map((option) => {
                     const Icon = option.icon
                     const isSelected = newSource.source_scope === option.id
@@ -361,7 +370,7 @@ function Page() {
                             source_scope: option.id,
                           })
                         }
-                        className={`flex min-h-[92px] flex-col items-center justify-center gap-1 rounded-xl border px-2 py-3 text-center transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none ${
+                        className={`flex min-h-[92px] w-full flex-col items-center justify-center gap-1 rounded-xl border px-2 py-3 text-center transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none ${
                           isSelected
                             ? option.activeClass
                             : "border-border bg-background text-muted-foreground hover:border-primary/30 hover:bg-muted/60"

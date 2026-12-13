@@ -72,15 +72,15 @@ export const listTheSources = createAsyncThunk<
 
 
 
-export const triggerEmbedding = createAsyncThunk<
+export const triggerDataPipeline = createAsyncThunk<
   Source[],
   { token: string }
->("admin/embedd", async ({ token }: createSourceArgs, thunkAPI) => {
+>("admin/start-engine", async ({ token }: createSourceArgs, thunkAPI) => {
   // thunkAPI is used to access the state
  
   try {
     const response = await fetch(
-      `${process.env.NEXT_PUBLIC_GATEWAY_URL}/api/v1/datapipeline/admin/embedd`,
+      `${process.env.NEXT_PUBLIC_GATEWAY_URL}/api/v1/datapipeline/admin/start-engine`,
       {
         method: "GET",
         headers: {
@@ -90,10 +90,10 @@ export const triggerEmbedding = createAsyncThunk<
       }
     )
 
-    // if (!response.ok) {
-    //   const errorData = await response.json()
-    //   return thunkAPI.rejectWithValue(errorData.message || "Request failed")
-    // }
+    if (!response.ok) {
+      const errorData = await response.json()
+      return thunkAPI.rejectWithValue(errorData.message || "Request failed")
+    }
     console.log(response)
     return response.json()
   } catch (error: any) {

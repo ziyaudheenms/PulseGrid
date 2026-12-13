@@ -1,19 +1,55 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import { useUser } from "@clerk/nextjs"
 import { Activity, ArrowUpRight, Globe, Layers } from "lucide-react"
 import Link from "next/link"
+import {
+  triggerDataPipeline
+} from "@/features/sourceSlice"
+import { useAppDispatch, useAppSelector } from "@/lib/redux/hook"
+import { useAuth } from "@clerk/nextjs"
+import { Button } from "./ui/button"
 
-import { useAppSelector } from "@/lib/redux/hook"
 
 export function DashboardWelcome() {
   const { user } = useUser()
-  const stagedSources = useAppSelector((state) => state.source.createSources.data)
-  const stagedCount = stagedSources.length
-  const sourcesWeHave = 7
-  const scopesWeExpand = 3
-  const displayName =
-    user?.firstName || user?.fullName || user?.username || "Admin"
+  const dispatch = useAppDispatch()
+  const { getToken } = useAuth()
+  const [deploymentStatus, setDeploymentStatus] = useState("Loading...")
+  const sourcesWeHave = 9
+  const scopesWeExpand = 4
+  const displayName = user?.firstName || user?.fullName || user?.username || "Admin"
+  
+  const TriggerTheEngine = async () => {
+      const clerkJwtToken = await getToken()
+  
+      dispatch(
+        triggerDataPipeline({
+          token: clerkJwtToken || "",
+        })
+      )
+  }
+  
+  
+  useEffect(() => {
+    async function loadDeploymentStatus() {
+      try {
+        const response = await fetch("/api/deployment-status")
+        if (!response.ok) {
+          throw new Error("Failed to load deployment status")
+        }
+
+        const data: { deploymentStatus: string | null } = await response.json()
+        setDeploymentStatus(data.deploymentStatus ?? "Unknown")
+      } catch (error) {
+        console.error("Could not retrieve deployment status", error)
+        setDeploymentStatus("Unavailable")
+      }
+    }
+
+    void loadDeploymentStatus()
+  }, [])
 
   return (
     <section className="-mx-4 overflow-hidden border-b border-border bg-card/70 sm:-mx-6 lg:-mx-8">
@@ -32,13 +68,15 @@ export function DashboardWelcome() {
           </p>
         </div>
 
-        <Link
-          href="/sources"
+        <Button
           className="group inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          onClick={() => {
+            TriggerTheEngine()
+          }}
         >
           Manage sources
           <ArrowUpRight className="size-4 transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
-        </Link>
+        </Button>
       </div>
 
       <div className="grid border-t border-border sm:grid-cols-3">
@@ -64,7 +102,7 @@ export function DashboardWelcome() {
             {scopesWeExpand}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Technical, Sports, and Cinema
+            Technical, Sports, Cinema, and Gaming
           </p>
         </article>
 
@@ -74,12 +112,7 @@ export function DashboardWelcome() {
             Deployment queue
           </div>
           <p className="mt-2 font-heading text-2xl font-semibold">
-            {stagedCount > 0 ? "Ready" : "Clear"}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {stagedCount > 0
-              ? "Sources are ready for review"
-              : "No sources waiting for deployment"}
+            {deploymentStatus}
           </p>
         </article>
       </div>

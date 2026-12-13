@@ -1,11 +1,17 @@
 "use client"
 
+import React, { useEffect, useState } from "react"
+import { useAuth } from "@clerk/nextjs"
 import { Layers } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 
 import { Navbar } from "@/components/navbar"
 import { previewCollections } from "@/lib/final-collections"
+import {
+  listTheFinalCollections
+} from "@/features/finalCollection"
+import { useAppDispatch, useAppSelector } from "@/lib/redux/hook"
 
 function formatScore(value: number | undefined) {
   return typeof value === "number" && Number.isFinite(value)
@@ -29,6 +35,25 @@ function formatDate(value: string | undefined) {
 export default function FinalCollectionsPage() {
   const router = useRouter()
   const collections = previewCollections
+
+  const { getToken } = useAuth()
+  const { finalCollections } = useAppSelector((state) => state.finalCollection)
+  const dispatch = useAppDispatch()
+
+  const getTheFinalCollections = async () => {
+    const clerkJwtToken = await getToken()
+
+    dispatch(
+      listTheFinalCollections({
+        token: clerkJwtToken || "",
+      })
+    )
+  }
+
+
+  useEffect(()=> {
+    getTheFinalCollections()
+  },[])
 
   return (
     <div className="min-h-screen bg-muted/30 text-foreground">

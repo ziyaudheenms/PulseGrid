@@ -3,6 +3,7 @@ import Link from "next/link"
 import {
   ArrowRight,
   ArrowUpRight,
+  Bug,
   Check,
   FileText,
   Layers,
@@ -41,9 +42,45 @@ const dashboardActions = [
     layout: "",
     action: "View collections",
   },
+  {
+    title: "Error lab",
+    description: "Inspect failures across the data pipeline.",
+    href: "/error-lab",
+    icon: Bug,
+    iconClass: "bg-red-500/10 text-red-700",
+    illustration: "errors",
+    layout: "dashboard-action-full",
+    action: "Open error lab",
+  },
 ]
 
 function ActionArtwork({ illustration }: { illustration: string }) {
+  if (illustration === "errors") {
+    return (
+      <div className="dashboard-action-art dashboard-action-art-errors" aria-hidden="true">
+        <div className="error-skeleton-panel">
+          <div className="error-skeleton-header">
+            <span className="error-skeleton-status" />
+            <span className="error-skeleton-time" />
+          </div>
+          <div className="error-skeleton-body">
+            {[0, 1, 2].map((row) => (
+              <div className="error-skeleton-row" key={row}>
+                <span className={`error-skeleton-dot error-skeleton-dot-${row}`} />
+                <span className="error-skeleton-line error-skeleton-line-title" />
+                <span className="error-skeleton-line error-skeleton-line-meta" />
+              </div>
+            ))}
+          </div>
+          <span className="error-skeleton-bug">
+            <Bug className="size-4" />
+          </span>
+        </div>
+        <span className="error-skeleton-pulse" />
+      </div>
+    )
+  }
+
   if (illustration === "source") {
     return (
       <div className="dashboard-action-art dashboard-action-art-source" aria-hidden="true">
