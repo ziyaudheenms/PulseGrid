@@ -165,7 +165,7 @@ class FinalCollectionListItem(BaseModel):
     article_no: int
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     final_collection_score: float
-    popularity_factor: int
+    popularity_factor: float
     quality_factor: float
     unified_summary: str
 
