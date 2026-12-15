@@ -27,7 +27,7 @@ class SourceRepository:
         query = {}
         if last_seen_id is not None:
             query["_id"] = {"$gt": ObjectId(last_seen_id)}
-
+        print(query)
         pipeline = [
             {"$match": query},
             {"$sort": {"_id": 1}},

@@ -196,6 +196,7 @@ async def _load_final_report(
     service: SourceService,
     redis_client: redis_asyncio.Redis | None,
 ):
+    print(last_seen_id)
     page_cache_key = (
         f"{final_data_cache_key}:{last_seen_id or 'first'}"
         if final_data_cache_key
@@ -236,7 +237,6 @@ async def _load_final_report(
 
 
 @router.get("/data", response_model=ApiResponseSchema[FinalOut])
-@router.get("/data/", response_model=ApiResponseSchema[FinalOut], include_in_schema=False)
 async def view_initial_final_report(
     service: SourceService = Depends(get_source_service),
     redis_client: redis_asyncio.Redis | None = Depends(get_redis_client),
@@ -244,7 +244,7 @@ async def view_initial_final_report(
     return await _load_final_report(None, service, redis_client)
 
 
-@router.get("/data/{last_seen_id}", response_model=ApiResponseSchema[FinalOut])
+@router.get("/data/", response_model=ApiResponseSchema[FinalOut])
 async def view_final_report(
     last_seen_id: str,
     service: SourceService = Depends(get_source_service),

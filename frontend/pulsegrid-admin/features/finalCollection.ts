@@ -44,7 +44,8 @@ export const finalCollectionSlice = createSlice({
   initialState: {
     isLoading: false,
     finalCollections: [] as FinalCollectionListItem[],
-    last_seen_id: null as string | null  //initially the last_seen_id can be null as it goes forward we will get last seen IDs
+    last_seen_id: null as string | null,  //initially the last_seen_id can be null as it goes forward we will get last seen IDs
+    reached_end: false
   },
   reducers: { 
   },
@@ -52,9 +53,10 @@ export const finalCollectionSlice = createSlice({
     builder
       .addCase(listTheFinalCollections.pending, (state, action) => {
         state.isLoading = true
-
+        console.log("TRYING IT")
         if(state.last_seen_id == null){
           state.finalCollections = []  // making the sources emptyyyyy, so that to get all the fresh data4
+          state.reached_end = false
         }
 
       })
@@ -69,6 +71,9 @@ export const finalCollectionSlice = createSlice({
             type: "success"
 
           })
+          if (response.data.final_out_data.length < 25 || response.data.final_out_data.length == 0){
+            state.reached_end = true
+          }
           state.finalCollections = [
             ...state.finalCollections,
             ...response.data.final_out_data,

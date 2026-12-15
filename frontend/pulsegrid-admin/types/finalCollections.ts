@@ -10,5 +10,6 @@ export interface FinalCollectionListItem {
     popularity_factor: number;
     quality_factor: number;
     unified_summary: string;
+    collection_title:string
 }
     
