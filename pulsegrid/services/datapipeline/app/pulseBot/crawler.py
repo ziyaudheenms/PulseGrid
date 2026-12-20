@@ -160,6 +160,10 @@ class PulseBotCrawler:
 
          logger.info(f"starting with the pulseBot-Crawler to get all the URLS")
 
+         if self.redis is not None:
+              await self.redis.delete(self.cache_key)
+              logger.info(f"Reset crawl cache before starting crawling", cache_key=self.cache_key)
+
          async with AsyncSession() as session:
               #assiging and calling all the functions for each of the sources that exists
               tasks = [

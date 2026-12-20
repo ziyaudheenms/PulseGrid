@@ -198,9 +198,12 @@ class PulseBotScrapper:
 
     async def load_the_collection(self, crawlObjects: list[CrawlObjectSchema]):
         if self.redis is not None:
-            await self.redis.delete(self.processed_urls_cache_key)
+            await self.redis.delete(
+                self.cache_key,
+                self.processed_urls_cache_key,
+            )
             logger.info(
-                "Reset processed URL cache for scraping run",
+                "Reset scraper caches before starting scraping run",
                 crawl_object_count=len(crawlObjects),
             )
 
