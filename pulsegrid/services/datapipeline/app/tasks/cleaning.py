@@ -1,5 +1,7 @@
+import os
 import structlog
 from bullmq import Job
+import redis.asyncio as redis_asyncio
 
 from core.database import get_database
 from core.logging import setup_logging
@@ -95,6 +97,10 @@ async def implement_ranking_handler(job: Job):
 
 
 async def implement_summarization_handler(job: Job):
+    redis_client = redis_asyncio.from_url(
+            url=os.getenv("DATAPIPELINE_REDIS_TCP_URL") or "",
+            password=os.getenv("DATAPIPELINE_REDIS_REST_TOKEN") or "",
+    )
     logger.info("Starting collection summarization", job_name=job.name)
     db = await get_database()
 
@@ -104,5 +110,6 @@ async def implement_summarization_handler(job: Job):
         db=db,
         concurrency_limit=5,
         max_retries=3,
+        redis=redis_client
     )
     return await summarizer.start_the_summarizer()

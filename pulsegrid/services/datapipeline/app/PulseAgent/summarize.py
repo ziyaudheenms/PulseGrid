@@ -22,6 +22,7 @@ from sumy.nlp.tokenizers import Tokenizer
 from sumy.parsers.plaintext import PlaintextParser
 from sumy.summarizers.lex_rank import LexRankSummarizer
 from sumy.utils import get_stop_words
+import redis.asyncio as redis_asyncio
 
 from repository.pipelineErrorRepository import PipelineErrorRepository
 from PulseAgent.formatted_structure_schema.mutli_agent_summarizer import (
@@ -415,12 +416,33 @@ def _build_chat_prompt(
     )
 
 
+async def delete_by_pattern(
+    self,
+    pattern: str,
+    batch_size: int = 500,
+) -> int:
+    """Deletes all Redis keys matching the given starting pattern in batches."""
+    deleted_count = 0
+    batch = []
+
+    async for key in self.redis.scan_iter(match=pattern, count=batch_size):
+        batch.append(key)
+        if len(batch) >= batch_size:
+            deleted_count += await self.redis.unlink(*batch)
+            batch.clear()
+
+    if batch:
+        deleted_count += await self.redis.unlink(*batch)
+
+    return deleted_count
+
 class PulseSummarizer:
     def __init__(
         self,
         db: AsyncDatabase,
         concurrency_limit: int,
         max_retries: int,
+        redis: redis_asyncio.Redis | None,
         batch_size: int = DEFAULT_BATCH_SIZE,
         min_gemini_interval: float = DEFAULT_MIN_GEMINI_INTERVAL,
         api_keys: list[str] | None = None,
@@ -434,6 +456,8 @@ class PulseSummarizer:
         self.article_collection = db["articleMetaData"]
         self.pipeline_errors = PipelineErrorRepository(db)
         self.gemini_model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+        self.redis = redis
+        self.cache_key = "pulsegrid:datapipeline:out:"
 
         resolved_keys = [os.getenv('GOOGLE_API_KEY_1'),os.getenv('GOOGLE_API_KEY_2')]
         self.slots: list[GeminiApiSlot] = [
@@ -977,13 +1001,17 @@ class PulseSummarizer:
             batch_final_processing_result.append(bool_response)
             await asyncio.sleep(0.5)
 
+        logger.info(
+            "Completed the summarization engine, invalidating the cache for the final report",
+            results=batch_final_processing_result,
+        )
+        await delete_by_pattern(batch_size=self.batch_size, pattern=f"{self.cache_key}*")
         if not batch_final_processing_result or not all(batch_final_processing_result):
             logger.info(
                 "All batches havent completely processed summary Analysis",
                 results=batch_final_processing_result,
             )
             return False
-
         logger.info(
             "All batches successfully passed summary Analysis",
             results=batch_final_processing_result,
