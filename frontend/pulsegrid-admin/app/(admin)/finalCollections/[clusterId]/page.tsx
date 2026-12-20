@@ -4,6 +4,7 @@ import Link from "next/link"
 
 import { Navbar } from "@/components/navbar"
 import { previewCollections } from "@/lib/final-collections"
+import { DetailRouteMarker } from "./detail-route-marker"
 
 type CollectionDetailPageProps = {
   params: Promise<{ clusterId: string }>
@@ -37,6 +38,7 @@ export default async function CollectionDetailPage({
 
   return (
     <div className="min-h-screen bg-muted/30 text-foreground">
+      <DetailRouteMarker />
       <Navbar />
 
       <main className="mx-auto max-w-[1440px] px-4 pt-8 pb-12 sm:px-6 sm:pt-10 lg:px-8">

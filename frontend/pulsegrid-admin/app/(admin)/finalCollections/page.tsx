@@ -1,43 +1,43 @@
 "use client"
 
-import React, { useEffect, useState, useRef } from "react"
+import React, { useEffect, useRef, useState } from "react"
 import { useAuth } from "@clerk/nextjs"
 import { Layers } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 
 import { Navbar } from "@/components/navbar"
-import { previewCollections } from "@/lib/final-collections"
 import {
   listTheFinalCollections
 } from "@/features/finalCollection"
 import { useAppDispatch, useAppSelector } from "@/lib/redux/hook"
-const PAGE_SIZE = 25
+import { useWindowVirtualizer } from "@tanstack/react-virtual"
 
 function formatScore(value: number | undefined) {
-  return typeof value === "number" && Number.isFinite(value)
-    ? value.toFixed(2)
-    : "—"
+    return typeof value === "number" && Number.isFinite(value)
+        ? value.toFixed(2)
+        : "—"
 }
 
 function formatDate(value: string | undefined) {
-  if (!value) return "—"
+    if (!value) return "—"
 
-  const date = new Date(value)
-  return Number.isNaN(date.getTime())
-    ? "—"
-    : date.toLocaleDateString(undefined, {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    })
+    const date = new Date(value)
+    return Number.isNaN(date.getTime())
+        ? "—"
+        : date.toLocaleDateString(undefined, {
+            year: "numeric",
+            month: "short",
+            day: "numeric",
+        })
 }
 
 export default function FinalCollectionsPage() {
   const router = useRouter()
 
-
-  const lastrowRef = useRef<HTMLTableRowElement | null>(null) //used to store the last row of the current table so that we can trigger the fetch operation.
+  const listRef = useRef<HTMLDivElement | null>(null)
+  const lastrowRef = useRef<HTMLDivElement | null>(null)
+  const [scrollMargin, setScrollMargin] = useState(0)
   const isExecuting = useRef<boolean>(false)
 
   const { getToken } = useAuth()
@@ -58,14 +58,20 @@ export default function FinalCollectionsPage() {
     }
     finally {
       isExecuting.current = false
-
     }
   }
 
+  
 
   useEffect(() => {
-    getTheFinalCollections()
+    const updateScrollMargin = () => {
+      if (!listRef.current) return
+      setScrollMargin(listRef.current.getBoundingClientRect().top + window.scrollY)
+    }
 
+    updateScrollMargin()
+    window.addEventListener("resize", updateScrollMargin)
+    return () => window.removeEventListener("resize", updateScrollMargin)
   }, [])
 
   useEffect(() => {
@@ -96,7 +102,15 @@ export default function FinalCollectionsPage() {
   }, [finalCollections.length, isLoading, reached_end])
 
 
-
+  const rowVirtualizer = useWindowVirtualizer({
+    count: finalCollections.length,
+    estimateSize: () => 96,
+    overscan: 5,
+    scrollMargin,
+  })
+  
+  const virtualItems = rowVirtualizer.getVirtualItems()
+  
 
   return (
     <div className="min-h-screen bg-muted/30 text-foreground">
@@ -144,100 +158,90 @@ export default function FinalCollectionsPage() {
         </section>
 
         <section aria-label="Final collection results">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] border-collapse text-left text-sm">
-              <thead className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <tr>
-                  <th scope="col" className="py-2.5 pr-5 pl-0">
-                    Collection
-                  </th>
-                  <th scope="col" className="px-4 py-2.5">
-                    Category
-                  </th>
-                  <th scope="col" className="px-4 py-2.5 text-right">
-                    Articles
-                  </th>
-                  <th scope="col" className="px-4 py-2.5 text-right">
-                    Score
-                  </th>
-                  <th scope="col" className="px-4 py-2.5">
-                    Quality / popularity
-                  </th>
-                  <th scope="col" className="py-2.5 pr-0 pl-5 text-right">
-                    Created
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {finalCollections.map((collection, index) => (
-                  <tr
-                    key={
-                      collection.id
-                    }
-                    ref={
-                      index === finalCollections.length - 1 ? lastrowRef : null
-                    }   // if this particular row is the last one , it will be assigned with the ref , so that we can use them as reference
-                    onClick={(event) => {
-                      if (
-                        event.target instanceof Element &&
-                        event.target.closest("a")
-                      ) {
-                        return
-                      }
-                      router.push(`/finalCollections/${collection.cluster_id}`)
-                    }}
-                    className="collection-row-reveal cursor-pointer align-top transition-colors hover:bg-muted/20"
-                    style={{ animationDelay: `${index * 100}ms` }}
-                  >
-                    <td className="max-w-[34rem] pt-3 pr-5 pb-5 pl-0">
-                      <div className="mb-1 flex items-center gap-2">
-                        <Link
-                          href={`/finalCollections/${collection.id}`}
-                          className="font-heading font-semibold transition-colors hover:text-primary"
-                          onClick={(event) => event.stopPropagation()}
-                        >
-                          {collection.collection_title}
-                        </Link>
+          <div ref={listRef} className="w-full overflow-x-auto text-sm">
+            <div className="min-w-[980px]" role="table" aria-label="Final collections">
+              <div
+                role="row"
+                className="grid grid-cols-[32%_16%_8%_8%_20%_16%] text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+              >
+                <div role="columnheader" className="py-2.5 pr-5 pl-0">Collection</div>
+                <div role="columnheader" className="px-4 py-2.5">Category</div>
+                <div role="columnheader" className="px-4 py-2.5 text-right">Articles</div>
+                <div role="columnheader" className="px-4 py-2.5 text-right">Score</div>
+                <div role="columnheader" className="px-4 py-2.5">Quality / popularity</div>
+                <div role="columnheader" className="py-2.5 pr-0 pl-5 text-right">Created</div>
+              </div>
+              <div
+                role="rowgroup"
+                ref={listRef}
+                className="relative divide-y divide-border"
+                style={{ height: `${rowVirtualizer.getTotalSize()}px` }}
+              >
+                {virtualItems.map((virtualRow) => {
+                  const collection = finalCollections[virtualRow.index]
+
+                  return (
+                    <div
+                      key={collection.id}
+                      ref={(node) => {
+                        rowVirtualizer.measureElement(node)
+                      }}
+                      role="row"
+                      data-index={virtualRow.index}
+                      onClick={(event) => {
+                        if (event.target instanceof Element && event.target.closest("a")) return
+                        router.push(`/finalCollections/${collection.cluster_id}`)
+                      }}
+                      className="collection-row-reveal absolute grid w-full cursor-pointer grid-cols-[32%_16%_8%_8%_20%_16%] items-start transition-colors hover:bg-muted/20"
+                      style={{
+                        transform: `translateY(${virtualRow.start - scrollMargin}px)`,
+                        animationDelay: `${virtualRow.index * 20}ms`,
+                      }}
+                    >
+                      <div role="cell" className="max-w-[34rem] pt-3 pr-5 pb-5 pl-0">
+                        <div className="mb-1 flex items-center gap-2">
+                          <Link
+                            href={`/finalCollections/${collection.id}`}
+                            className="font-heading font-semibold transition-colors hover:text-primary"
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            {collection.collection_title}
+                          </Link>
+                        </div>
+                        <p className="line-clamp-2 text-sm leading-5 text-muted-foreground">
+                          {collection.unified_summary || "No summary available."}
+                        </p>
                       </div>
-                      <p className="line-clamp-2 text-sm leading-5 text-muted-foreground">
-                        {collection.unified_summary ||
-                          "No summary available."}
-                      </p>
-                    </td>
-                    <td className="whitespace-nowrap px-4 pt-3 pb-5">
-                      <span className="inline-flex rounded-full border border-border bg-background px-2.5 py-1 text-xs font-medium">
-                        {collection.category}
-                      </span>
-                    </td>
-                    <td className="whitespace-nowrap px-4 pt-3 pb-5 text-right tabular-nums">
-                      {collection.article_no}
-                    </td>
-                    <td className="whitespace-nowrap px-4 pt-3 pb-5 text-right">
-                      <span className="font-semibold tabular-nums">
-                        {formatScore(collection.final_collection_score)}
-                      </span>
-                    </td>
-                    <td className="whitespace-nowrap px-4 pt-3 pb-5 text-xs text-muted-foreground">
-                      <span className="block">
-                        Quality{" "}
-                        <span className="font-medium text-foreground">
-                          {formatScore(collection.quality_factor)}
+                      <div role="cell" className="whitespace-nowrap px-4 pt-3 pb-5">
+                        <span className="inline-flex rounded-full border border-border bg-background px-2.5 py-1 text-xs font-medium">
+                          {collection.category}
                         </span>
-                      </span>
-                      <span className="mt-1 block">
-                        Popularity{" "}
-                        <span className="font-medium text-foreground">
-                          {formatScore(collection.popularity_factor)}
+                      </div>
+                      <div role="cell" className="whitespace-nowrap px-4 pt-3 pb-5 text-right tabular-nums">
+                        {collection.article_no}
+                      </div>
+                      <div role="cell" className="whitespace-nowrap px-4 pt-3 pb-5 text-right">
+                        <span className="font-semibold tabular-nums">
+                          {formatScore(collection.final_collection_score)}
                         </span>
-                      </span>
-                    </td>
-                    <td className="whitespace-nowrap pt-3 pr-0 pb-5 pl-5 text-right text-xs text-muted-foreground">
-                      {formatDate(collection.created_at)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      </div>
+                      <div role="cell" className="whitespace-nowrap px-4 pt-3 pb-5 text-xs text-muted-foreground">
+                        <span className="block">
+                          Quality <span className="font-medium text-foreground">{formatScore(collection.quality_factor)}</span>
+                        </span>
+                        <span className="mt-1 block">
+                          Popularity <span className="font-medium text-foreground">{formatScore(collection.popularity_factor)}</span>
+                        </span>
+                      </div>
+                      <div role="cell" className="whitespace-nowrap pt-3 pr-0 pb-5 pl-5 text-right text-xs text-muted-foreground">
+                        {formatDate(collection.created_at)}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+              <div ref={lastrowRef} className="h-1 w-full bg-transparent" />
+            </div>
           </div>
         </section>
       </main>
