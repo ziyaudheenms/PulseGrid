@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react"
 import { useUser } from "@clerk/nextjs"
 import { Activity, ArrowUpRight, Globe, Layers } from "lucide-react"
-import Link from "next/link"
 import {
   triggerDataPipeline
 } from "@/features/sourceSlice"
-import { useAppDispatch, useAppSelector } from "@/lib/redux/hook"
+import { useAppDispatch } from "@/lib/redux/hook"
 import { useAuth } from "@clerk/nextjs"
 import { Button } from "./ui/button"
+import { listScopes } from "@/features/scopes"
+import { useAppSelector } from "@/lib/redux/hook"
 
 
 export function DashboardWelcome() {
@@ -17,8 +18,8 @@ export function DashboardWelcome() {
   const dispatch = useAppDispatch()
   const { getToken } = useAuth()
   const [deploymentStatus, setDeploymentStatus] = useState("Loading...")
+  const scopes = useAppSelector((state) => state.scopes.items)
   const sourcesWeHave = 9
-  const scopesWeExpand = 4
   const displayName = user?.firstName || user?.fullName || user?.username || "Admin"
   
   const TriggerTheEngine = async () => {
@@ -50,6 +51,14 @@ export function DashboardWelcome() {
 
     void loadDeploymentStatus()
   }, [])
+
+  useEffect(() => {
+    const loadScopes = async () => {
+      const token = await getToken()
+      await dispatch(listScopes({ token: token || "" }))
+    }
+    void loadScopes()
+  }, [dispatch, getToken])
 
   return (
     <section className="-mx-4 overflow-hidden border-b border-border bg-card/70 sm:-mx-6 lg:-mx-8">
@@ -99,10 +108,10 @@ export function DashboardWelcome() {
             Scopes we expand
           </div>
           <p className="mt-2 font-heading text-2xl font-semibold">
-            {scopesWeExpand}
+            {scopes.length}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Technical, Sports, Cinema, and Gaming
+            {scopes.map((scope) => scope.name).join(", ") || "No scopes configured"}
           </p>
         </article>
 

@@ -3,7 +3,7 @@
 from enum import Enum
 from datetime import datetime, timezone
 
-from typing import Annotated, Optional
+from typing import Annotated, Optional, Any
 from bson import ObjectId
 from pydantic import BaseModel, BeforeValidator, Field, ConfigDict
 
@@ -12,6 +12,9 @@ class SourceScope(str, Enum):
     SPORTS = 'Sports'
     CINEMA = 'Cinema'
     GAMING = 'Gaming'
+
+class ScopeCreate(BaseModel):
+    scopes: list[Any] | str
 
 PyObjectId = Annotated[str, BeforeValidator(str)]
 
@@ -22,7 +25,7 @@ class SourceSchema(BaseModel):
     source_type: str = Field(...) #can include 'International' or 'National'
     nationality: str | None = Field(None) #will be considered if the type is 'National'
     source_url: str
-    source_scope: SourceScope
+    source_scope: str
     crawl_pattern: str
     #why lambda? -> datetime.now(timezone.utc) takes an argument (timezone.utc), but default_factory requires a callable that takes zero arguments. Using lambda bridges this gap.
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))  #timezone.utc is used so in order to get the geographical data along with the timestamp
@@ -35,7 +38,7 @@ class SourceResponceSchema(BaseModel):
     source_type: str  #can include 'International' or 'National'
     nationality: str | None = Field(None) #will be considered if the type is 'National'
     source_url: str
-    source_scope: SourceScope
+    source_scope: str
     crawl_pattern: str
     created_at: datetime | None = Field(None)
     updated_at: datetime | None = Field(None)
@@ -70,7 +73,7 @@ class SourceCollection(BaseModel):
 class CrawlObjectSchema(BaseModel):
     id: Optional[PyObjectId] = Field(alias="_id", default=None)
     source_id: str
-    category: SourceScope
+    category: str
     no_of_urls: int  #can include 'International' or 'National'
     article_urls: list[str] #will contain the list of all the urls that are to be fetched for scrapping.
     created_at: datetime | None = Field(None)
@@ -95,7 +98,7 @@ class CrawlObjectSchema(BaseModel):
 class ArticleMetaData(BaseModel):
     id: Optional[PyObjectId] = Field(alias="_id", default=None)
     crawl_object_id: Optional[PyObjectId] = Field(alias="crawl_object_id", default=None)  #the forieng key reference for the url from which this article content has been generated.
-    category: SourceScope
+    category: str
     title:  str = Field(...)
     body: str = Field(...)
     url :  str = Field(...)
@@ -137,7 +140,7 @@ class DissimilaritiesSchema(BaseModel):
 class FinalCollectionData(BaseModel):
     id: Optional[PyObjectId] = Field(alias="_id", default=None)
     cluster_id: int
-    category: SourceScope
+    category: str
     article_no: int
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))  #timezone.utc is used so in order to get the geographical data along with the timestamp
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -161,7 +164,7 @@ class FinalCollectionListItem(BaseModel):
     id: Optional[PyObjectId] = Field(alias="_id", default=None)
     cluster_id: int
     collection_title: str | None = None
-    category: SourceScope
+    category: str
     article_no: int
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     final_collection_score: float

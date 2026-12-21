@@ -1,12 +1,14 @@
 import {configureStore} from '@reduxjs/toolkit'
 import sourceReducer from "@/features/sourceSlice"
 import finalCollectionReducer from "@/features/finalCollection"
+import scopesReducer from "@/features/scopes"
 
 
 export const store = configureStore({
     reducer: {
         source : sourceReducer,
-        finalCollection : finalCollectionReducer
+        finalCollection : finalCollectionReducer,
+        scopes: scopesReducer,
     }
 })
 

@@ -1,16 +1,13 @@
 "use client"
 
-import React, { useState } from "react"
+import React, { useEffect, useState } from "react"
 import { useAuth } from "@clerk/nextjs"
 import Link from "next/link"
 import {
   Activity,
   ArrowUpRight,
   Check,
-  Code,
-  Film,
   Fingerprint,
-  Gamepad2,
   Globe,
   Home,
   Layers,
@@ -18,14 +15,12 @@ import {
   Plus,
   Radio,
   RefreshCw,
-  Trophy,
   Upload,
   X,
 } from "lucide-react"
 
 import {
   createSource,
-  listTheSources,
   removeTheCreateStoreSource,
   updateCreateStore,
 } from "@/features/sourceSlice"
@@ -41,52 +36,21 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group"
 import { Spinner } from "@/components/ui/spinner"
+import { listScopes, Scope } from "@/features/scopes"
+import { getTablerIcon } from "@/lib/tabler-icon"
 
-const scopeOptions: {
-  id: source_scope
-  label: string
-  description: string
-  icon: typeof Code
-  activeClass: string
-  iconClass: string
-}[] = [
-  {
-    id: "Technical",
-    label: "Technical",
-    description: "Tech & development",
-    icon: Code,
-    activeClass:
-      "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300",
-    iconClass: "text-sky-600 dark:text-sky-400",
-  },
-  {
-    id: "Sports",
-    label: "Sports",
-    description: "Sports & athletics",
-    icon: Trophy,
-    activeClass:
-      "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-    iconClass: "text-emerald-600 dark:text-emerald-400",
-  },
-  {
-    id: "Cinema",
-    label: "Cinema",
-    description: "Movies & media",
-    icon: Film,
-    activeClass:
-      "border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300",
-    iconClass: "text-fuchsia-600 dark:text-fuchsia-400",
-  },
-  {
-    id: "Gaming",
-    label: "Gaming",
-    description: "Games & esports",
-    icon: Gamepad2,
-    activeClass:
-      "border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300",
-    iconClass: "text-violet-600 dark:text-violet-400",
-  },
-]
+function scopeIcon(iconName: string) {
+  return getTablerIcon(iconName)
+}
+
+const scopeOptionsFor = (scopes: Scope[]) =>
+  scopes.map((scope) => ({
+    id: scope.name,
+    label: scope.name,
+    description: `${scope.name} coverage`,
+    color: scope.main_color,
+    icon: scopeIcon(scope.icon_name),
+  }))
 
 function Page() {
   const [newSource, setNewSource] = useState<{
@@ -101,18 +65,24 @@ function Page() {
     source_url: "",
     source_type: "",
     nationality: "",
-    source_scope: "Technical",
+    source_scope: "",
     crawl_pattern: "",
   })
 
   const { getToken } = useAuth()
-  const { createSources } = useAppSelector((state) => state.source)
   const dispatch = useAppDispatch()
-  const stagedCount = createSources.data.length
-  const coverageCount = new Set(
-    createSources.data.map((source) => source.source_scope)
-  ).size
+  const scopes = useAppSelector((state) => state.scopes.items)
+  const scopeOptions = scopeOptionsFor(scopes)
+  useEffect(() => {
+    const load = async () => {
+      const token = await getToken()
+      await dispatch(listScopes({ token: token || "" }))
+    }
+    load().catch(() => undefined)
+  }, [dispatch, getToken])
 
+  const { createSources } = useAppSelector((state) => state.source)
+  const stagedCount = createSources.data.length
   const handleSourceAddition = (e: React.FormEvent) => {
     e.preventDefault()
 
@@ -128,6 +98,7 @@ function Page() {
           ...newSource,
           source_name,
           source_url,
+          source_scope: newSource.source_scope || scopes[0]?.name || "",
         },
       })
     )
@@ -137,7 +108,7 @@ function Page() {
       source_url: "",
       source_type: "",
       nationality: "",
-      source_scope: "Technical",
+      source_scope: scopes[0]?.name || "",
       crawl_pattern: "",
     })
   }
@@ -372,12 +343,13 @@ function Page() {
                         }
                         className={`flex min-h-[92px] w-full flex-col items-center justify-center gap-1 rounded-xl border px-2 py-3 text-center transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none ${
                           isSelected
-                            ? option.activeClass
+                            ? "border-primary/40 bg-primary/10 text-primary"
                             : "border-border bg-background text-muted-foreground hover:border-primary/30 hover:bg-muted/60"
                         }`}
                       >
                         <Icon
-                          className={`mb-1 size-5 ${isSelected ? "" : option.iconClass}`}
+                          className="mb-1 size-5"
+                          style={{ color: option.color }}
                         />
                         <span className="text-xs font-semibold">
                           {option.label}
@@ -398,7 +370,8 @@ function Page() {
             </form>
           </section>
 
-          <section className="dashboard-reveal dashboard-reveal-delay-2 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+          <div className="dashboard-reveal dashboard-reveal-delay-2 space-y-6">
+          <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
             <div className="flex flex-col justify-between gap-4 border-b border-border px-5 py-5 sm:flex-row sm:items-center sm:px-6">
               <div className="flex items-start gap-3">
                 <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground">
@@ -452,9 +425,7 @@ function Page() {
                       >
                         <div className="flex items-start gap-3.5">
                           <div
-                            className={`flex size-11 shrink-0 items-center justify-center rounded-xl border border-current/10 bg-current/10 ${
-                              scopeOption?.iconClass ?? "text-muted-foreground"
-                            }`}
+                            className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-current/10 bg-current/10 text-muted-foreground"
                           >
                             <Icon className="size-5" />
                           </div>
@@ -567,6 +538,56 @@ function Page() {
               )}
             </div>
           </section>
+          <Link
+            href="/sources/scopes"
+            className="group relative block w-full min-h-[230px] overflow-hidden rounded-2xl border border-border bg-card p-5 shadow-sm transition-[transform,border-color,box-shadow] duration-300 hover:-translate-y-1 hover:border-primary/35 hover:shadow-xl hover:shadow-primary/5 sm:p-6"
+          >
+            <ArrowUpRight className="absolute top-5 right-5 size-4 text-muted-foreground transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-foreground sm:top-6 sm:right-6" />
+
+            <div className="grid h-full grid-cols-1 items-center gap-5 sm:grid-cols-[minmax(0,1fr)_220px]">
+              <div className="min-w-0 pr-2">
+                <div className="flex size-11 items-center justify-center rounded-xl bg-violet-500/10 text-violet-700 transition-transform duration-300 group-hover:-rotate-3 group-hover:scale-105 dark:text-violet-300">
+                  <Globe className="size-5" />
+                </div>
+                <h2 className="mt-5 font-heading text-lg font-semibold tracking-tight">Manage scopes</h2>
+                <p className="mt-1 text-sm leading-5 text-muted-foreground">
+                  Add and review the scopes available to sources.
+                </p>
+                <span className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-primary">
+                  Manage coverage
+                  <ArrowUpRight className="size-4 transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                </span>
+              </div>
+
+              <div
+                aria-hidden="true"
+                className="hidden w-full rounded-2xl border border-violet-200/70 bg-white/90 p-3 shadow-[0_18px_45px_-24px_rgba(76,29,149,0.45)] transition-transform duration-500 group-hover:-translate-y-2 group-hover:rotate-[-1deg] sm:block dark:border-violet-400/20 dark:bg-card"
+              >
+                <div className="mb-2 flex items-center justify-between border-b border-border pb-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="size-1.5 rounded-full bg-violet-400" />
+                    <span className="size-1.5 rounded-full bg-sky-400" />
+                    <span className="size-1.5 rounded-full bg-emerald-400" />
+                  </div>
+                  <span className="rounded-full bg-violet-500 px-2 py-0.5 text-[10px] font-bold text-white">
+                    {scopes.length}
+                  </span>
+                </div>
+                {[["bg-violet-400", "bg-violet-100"], ["bg-sky-400", "bg-sky-100"], ["bg-emerald-400", "bg-emerald-100"]].map(
+                  ([dot, line], index) => (
+                    <div
+                      key={index}
+                      className="mt-1.5 flex items-center gap-2 rounded-lg border border-border/70 bg-background px-2 py-1.5"
+                    >
+                      <span className={`size-2 shrink-0 rounded-full ${dot}`} />
+                      <span className={`h-1.5 flex-1 rounded-full ${line}`} />
+                    </div>
+                  ),
+                )}
+              </div>
+            </div>
+          </Link>
+          </div>
         </div>
 
         <div className="mt-6 flex items-center justify-center gap-2 text-xs text-muted-foreground">

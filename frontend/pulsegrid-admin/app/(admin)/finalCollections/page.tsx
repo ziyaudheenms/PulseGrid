@@ -14,28 +14,28 @@ import { useAppDispatch, useAppSelector } from "@/lib/redux/hook"
 import { useWindowVirtualizer } from "@tanstack/react-virtual"
 
 function formatScore(value: number | undefined) {
-    return typeof value === "number" && Number.isFinite(value)
-        ? value.toFixed(2)
-        : "—"
+  return typeof value === "number" && Number.isFinite(value)
+    ? value.toFixed(2)
+    : "—"
 }
 
 function formatDate(value: string | undefined) {
-    if (!value) return "—"
+  if (!value) return "—"
 
-    const date = new Date(value)
-    return Number.isNaN(date.getTime())
-        ? "—"
-        : date.toLocaleDateString(undefined, {
-            year: "numeric",
-            month: "short",
-            day: "numeric",
-        })
+  const date = new Date(value)
+  return Number.isNaN(date.getTime())
+    ? "—"
+    : date.toLocaleDateString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    })
 }
 
 export default function FinalCollectionsPage() {
   const router = useRouter()
 
-  const listRef = useRef<HTMLDivElement | null>(null)
+  const rowGroupRef = useRef<HTMLDivElement | null>(null)
   const lastrowRef = useRef<HTMLDivElement | null>(null)
   const [scrollMargin, setScrollMargin] = useState(0)
   const isExecuting = useRef<boolean>(false)
@@ -61,12 +61,12 @@ export default function FinalCollectionsPage() {
     }
   }
 
-  
+
 
   useEffect(() => {
     const updateScrollMargin = () => {
-      if (!listRef.current) return
-      setScrollMargin(listRef.current.getBoundingClientRect().top + window.scrollY)
+      if (!rowGroupRef.current) return
+      setScrollMargin(rowGroupRef.current.getBoundingClientRect().top + window.scrollY)
     }
 
     updateScrollMargin()
@@ -108,9 +108,9 @@ export default function FinalCollectionsPage() {
     overscan: 5,
     scrollMargin,
   })
-  
+
   const virtualItems = rowVirtualizer.getVirtualItems()
-  
+
 
   return (
     <div className="min-h-screen bg-muted/30 text-foreground">
@@ -148,17 +148,17 @@ export default function FinalCollectionsPage() {
             </p>
           </div>
           <div className="flex flex-col gap-2">
-          
-           <div className="inline-flex h-10 w-fit shrink-0 items-center gap-2 rounded-md border border-border bg-card px-3 text-sm text-muted-foreground">
-            <Layers className="size-4 text-primary" />
-            Total No: {finalCollections.length}
+
+            <div className="inline-flex h-10 w-fit shrink-0 items-center gap-2 rounded-md border border-border bg-card px-3 text-sm text-muted-foreground">
+              <Layers className="size-4 text-primary" />
+              Total No: {finalCollections.length}
+            </div>
           </div>
-          </div>
-          
+
         </section>
 
         <section aria-label="Final collection results">
-          <div ref={listRef} className="w-full overflow-x-auto text-sm">
+          <div className="w-full overflow-x-auto text-sm">
             <div className="min-w-[980px]" role="table" aria-label="Final collections">
               <div
                 role="row"
@@ -173,7 +173,7 @@ export default function FinalCollectionsPage() {
               </div>
               <div
                 role="rowgroup"
-                ref={listRef}
+                ref={rowGroupRef}
                 className="relative divide-y divide-border"
                 style={{ height: `${rowVirtualizer.getTotalSize()}px` }}
               >
@@ -184,13 +184,13 @@ export default function FinalCollectionsPage() {
                     <div
                       key={collection.id}
                       ref={(node) => {
-                        rowVirtualizer.measureElement(node)
+                        if (node) rowVirtualizer.measureElement(node)
                       }}
                       role="row"
                       data-index={virtualRow.index}
                       onClick={(event) => {
                         if (event.target instanceof Element && event.target.closest("a")) return
-                        router.push(`/finalCollections/${collection.cluster_id}`)
+                        router.push(`/finalCollections/${collection.id || collection.cluster_id}`)
                       }}
                       className="collection-row-reveal absolute grid w-full cursor-pointer grid-cols-[32%_16%_8%_8%_20%_16%] items-start transition-colors hover:bg-muted/20"
                       style={{
@@ -201,7 +201,7 @@ export default function FinalCollectionsPage() {
                       <div role="cell" className="max-w-[34rem] pt-3 pr-5 pb-5 pl-0">
                         <div className="mb-1 flex items-center gap-2">
                           <Link
-                            href={`/finalCollections/${collection.id}`}
+                            href={`/finalCollections/${collection.id || collection.cluster_id}`}
                             className="font-heading font-semibold transition-colors hover:text-primary"
                             onClick={(event) => event.stopPropagation()}
                           >

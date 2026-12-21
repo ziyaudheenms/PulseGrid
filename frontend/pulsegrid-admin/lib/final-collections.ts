@@ -23,7 +23,7 @@ export type FinalCollection = {
 export const previewCollections: FinalCollection[] = [
   {
     cluster_id: 101,
-    category: "Technical",
+    category: "Sample scope 1",
     article_no: 3,
     created_at: "2026-12-10T09:30:00Z",
     final_collection_score: 0.92,
@@ -43,7 +43,7 @@ export const previewCollections: FinalCollection[] = [
   },
   {
     cluster_id: 102,
-    category: "Sports",
+    category: "Sample scope 2",
     article_no: 2,
     created_at: "2026-12-09T14:15:00Z",
     final_collection_score: 0.87,

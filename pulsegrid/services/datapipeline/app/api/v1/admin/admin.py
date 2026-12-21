@@ -2,16 +2,18 @@ import os
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, status, Response
 import redis.asyncio as redis_asyncio
-# from pymongo.asynchronous.database import AsyncDatabase
+from pymongo.asynchronous.database import AsyncDatabase
 
 
 from core.queue import get_queue
 from tasks.datapipeline_flow import enqueue_datapipeline_flow
-from schema.source_schema import SourceIds, SourceSchema, SourceCollection, FinalOut
+from schema.source_schema import SourceIds, SourceSchema, SourceCollection, FinalOut, ScopeCreate
 from service.sourceService import SourceService
 from api.deps import get_redis_client, get_source_service
 from core.logging import setup_logging
 from schema.common import ApiResponseSchema
+from core.database import get_database
+from repository.pipelineErrorRepository import PipelineErrorRepository
 
 setup_logging()
 logger = structlog.get_logger()
@@ -22,6 +24,80 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 cache_key = os.getenv("cache_key")
 crawler_cache_key = os.getenv("crawler_cache_key")
 final_data_cache_key = os.getenv("final_data_cache_key")
+scopes_cache_key = os.getenv("scopes_cache_key") or "pulsegrid:scopes:all"
+
+
+async def _get_scopes(db: AsyncDatabase) -> list[dict]:
+    documents = await db["scope"].find(
+        {},
+        {"_id": 0, "name": 1, "main_color": 1, "icon_name": 1},
+    ).sort("name", 1).to_list(length=None)
+    return [
+        {
+            "name": document["name"],
+            "main_color": document.get("main_color") or "#6366f1",
+            "icon_name": document.get("icon_name") or "Globe",
+        }
+        for document in documents
+        if document.get("name")
+    ]
+
+
+@router.post("/scopes", response_model=ApiResponseSchema[list[dict]])
+async def add_scopes(
+    payload: ScopeCreate,
+    redis_client: redis_asyncio.Redis | None = Depends(get_redis_client),
+    db: AsyncDatabase = Depends(get_database),
+):
+    if redis_client:
+        await redis_client.delete(scopes_cache_key)
+
+    requested_scopes = payload.scopes if isinstance(payload.scopes, list) else [payload.scopes]
+    normalized: dict[str, dict] = {}
+    for value in requested_scopes:
+        if isinstance(value, str):
+            entries = [name.strip() for name in value.replace(",", "\n").splitlines() if name.strip()]
+            for name in entries:
+                normalized.setdefault(name, {"name": name, "main_color": "#6366f1", "icon_name": "Globe"})
+        elif isinstance(value, dict):
+            name = str(value.get("name") or value.get("scope") or "").strip()
+            if name:
+                normalized[name] = {
+                    "name": name,
+                    "main_color": str(value.get("main_color") or "#6366f1"),
+                    "icon_name": str(value.get("icon_name") or "Globe"),
+                }
+
+    if not normalized:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="At least one scope is required")
+
+    names = list(normalized)
+    existing = await db["scope"].find({"name": {"$in": names}}, {"name": 1}).to_list(length=None)
+    existing_names = {document["name"] for document in existing}
+    insert_documents = [normalized[name] for name in names if name not in existing_names]
+    if insert_documents:
+        await db["scope"].insert_many(insert_documents)
+
+    updates = [normalized[name] for name in names if name in existing_names]
+    for scope in updates:
+        await db["scope"].update_one(
+            {"name": scope["name"]},
+            {"$set": {"main_color": scope["main_color"], "icon_name": scope["icon_name"]}},
+        )
+
+    scopes = await _get_scopes(db)
+    if redis_client:
+        await redis_client.set(
+            scopes_cache_key,
+            ApiResponseSchema(status_code=200, message="Successfully retrieved scopes", data=scopes).model_dump_json(),
+        )
+
+    return ApiResponseSchema(
+        status_code=200,
+        message="Successfully added scopes",
+        data=scopes,
+    )
+
 
 @router.post("/source", status_code=status.HTTP_201_CREATED,response_model=ApiResponseSchema[SourceIds])
 async def create_source(
@@ -251,5 +327,26 @@ async def view_final_report(
     redis_client: redis_asyncio.Redis | None = Depends(get_redis_client),
 ):
     return await _load_final_report(last_seen_id, service, redis_client)
+
+
+@router.get("/pipeline-errors", response_model=ApiResponseSchema[dict])
+async def list_pipeline_errors(
+    last_seen_id: str | None = None,
+    db: AsyncDatabase = Depends(get_database),
+):
+    repository = PipelineErrorRepository(db)
+    try:
+        page = await repository.list_errors(last_seen_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    return ApiResponseSchema(
+        status_code=200,
+        message="Successfully retrieved pipeline errors",
+        data=page,
+    )
 
 ## /status for getting the live time updates about the datapipeline
