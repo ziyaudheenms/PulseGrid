@@ -1006,6 +1006,13 @@ class PulseSummarizer:
             results=batch_final_processing_result,
         )
         await delete_by_pattern(batch_size=self.batch_size, pattern=f"{self.cache_key}*")
+        #sorting the final article Collections based on the final_collection_score in descending order so that the most important articles will be at the top
+        pipeline = [{"$sort": {"final_collection_score": -1}}, {"$out": self.collection.name}]
+        await self.collection.aggregate(pipeline, allowDiskUse=True).to_list(length=None) #allowDiskUse is set to True so that the aggregation can use disk space if needed for sorting large datasets
+
+        # Restores the index for future reads and future aggregation runs
+        await self.collection.create_index([("final_collection_score", -1)])
+
         if not batch_final_processing_result or not all(batch_final_processing_result):
             logger.info(
                 "All batches havent completely processed summary Analysis",

@@ -19,6 +19,14 @@ async def connect_to_mongo():
     database.client = AsyncMongoClient(settings.DATABASE_URL)
     logger.info("Connected to MongoDB", url=settings.DATABASE_URL, db_name=settings.DATABASE_NAME)
 
+    if database.client:
+        db= database.client[settings.DATABASE_NAME]
+        #we have to create index on the final_collection_score in the articleCollection in the db
+        articles_collection = db["articleCollection"]
+
+        # 4. Creates the index specifically on the 'articles' collection inside 'my_database'
+        await articles_collection.create_index([("final_collection_score", -1)])
+
 #used to disconnect from the MongoDB database asynchronously
 async def disconnect_from_mongo():
     if database.client:
