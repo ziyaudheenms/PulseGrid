@@ -7,7 +7,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 
 from core.queue import get_queue
 from tasks.datapipeline_flow import enqueue_datapipeline_flow
-from schema.source_schema import SourceIds, SourceSchema, SourceCollection, FinalOut, ScopeCreate
+from schema.source_schema import FinalCollectionData, SourceIds, SourceSchema, SourceCollection, FinalOut, ScopeCreate
 from service.sourceService import SourceService
 from api.deps import get_redis_client, get_source_service
 from core.logging import setup_logging
@@ -327,6 +327,25 @@ async def view_final_report(
     redis_client: redis_asyncio.Redis | None = Depends(get_redis_client),
 ):
     return await _load_final_report(last_seen_id, service, redis_client)
+
+
+
+@router.get("/data/{collection_id}", response_model=ApiResponseSchema[FinalCollectionData])
+async def get_detailed_collection_report(
+    collection_id: str,
+    service: SourceService = Depends(get_source_service),
+):
+    
+    logger.info(f"Fetching detailed report for collection ID '{collection_id}'")
+    detailed_report = await service.get_detailed_collection_report(collection_id)
+    logger.info(f"Successfully retrieved detailed report for collection ID '{collection_id}'")
+    
+    return ApiResponseSchema(
+        status_code=200,
+        message=f"Successfully retrieved detailed report for collection ID '{collection_id}'",
+        data= detailed_report
+    )
+
 
 
 @router.get("/pipeline-errors", response_model=ApiResponseSchema[dict])

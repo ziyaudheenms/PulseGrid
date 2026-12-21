@@ -68,3 +68,61 @@ class SourceRepository:
         return {"data": documents, "last_seen_id": next_last_seen_id}
 
     
+    async def get_the_final_detailed_collection_report(self, collection_id: str) -> dict | None:
+
+        pipeline = [
+            {"$match": {"_id": ObjectId(collection_id)}},
+            {
+                "$lookup": {
+                    "from": "articleMetaData",
+                    "localField": "best_article_id",
+                    "foreignField": "_id",
+                    "as": "best_article",
+                }
+            },
+            ## lookup property always return as an array for even a single item, since we need the best article as a single object we need to unwind it to get the first element of the array.
+            {
+                "$unwind": {
+                    "path": "$best_article",
+                    "preserveNullAndEmptyArrays": True,  ##is used to allow the unwind to return null if there is no best article instead of removing the document from the result set.
+                }
+            },
+            {
+                "$lookup": {
+                    "from": "articleMetaData",
+                    "localField": "article_ids",
+                    "foreignField": "_id",
+                    "as": "articles",
+                    "pipeline": [
+                        {"$unset": "embedding"},
+                    ],
+                }
+            },
+            {
+                "$project": {
+                    "_id": 1,
+                    "cluster_id": 1,
+                    "collection_title": "$best_article.title",
+                    "category": 1,
+                    "article_no": 1,
+                    "created_at": 1,
+                    "final_collection_score": 1,
+                    "popularity_factor": 1,
+                    "quality_factor": 1,
+                    "unified_summary": 1,
+                    "articles": 1,
+                    "chatPrompt": 1,
+                    "dissimilarities": 1,
+                    "shared_facts": 1,
+                }
+            },
+        ]
+
+        cursor = await self.article_collection.aggregate(pipeline)
+        document = await cursor.to_list(length=1)
+        if not document:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Collection with ID '{collection_id}' not found."
+            )
+        return document[0]

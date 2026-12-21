@@ -32,6 +32,8 @@ class SourceService:
 
     async def get_final_outs(self, last_seen_id:str | None):
         return await self.repository.get_final_cursor_based_outings(last_seen_id=last_seen_id)
+    async def get_detailed_collection_report(self, collection_id: str):
+            return await self.repository.get_the_final_detailed_collection_report(collection_id=collection_id)
 
 
     
