@@ -3,6 +3,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from core.config import settings
 from api.v1.datapipeline.router import router as datapipeline_router
+from api.v1.core_api.router import router as core_api_router
 
 
 app = FastAPI(
@@ -48,6 +49,7 @@ async def custom_http_exception_handler(request: Request, exc: HTTPException):
 
 # Register downstream routers
 app.include_router(datapipeline_router, prefix="/api/v1")
+app.include_router(core_api_router, prefix="/api/v1")
 
 @app.get("/health-check", tags=["Health"])
 async def health_check():

@@ -1,0 +1,34 @@
+
+services:
+
+  # 1. The Secure Python FastAPI Microservice
+  core-api-app:
+    build:
+      context: ../../                          # Steps up to root to access uv.lock
+      dockerfile: services/core-api/app/Dockerfile
+      args:
+        SERVICE_DIR: services/core-api  #passing the argument variableee
+    ports:
+      - "4002:80"
+    env_file:
+      - .env 
+    restart: unless-stopped
+    networks:
+      - pulsegrid-net
+
+
+  # 2. The Nginx Sidecar Proxy Shield
+  core-api-proxy:
+    build:
+      context: ./infra                   # Builds locally from the service's infra folder
+    restart: unless-stopped
+    env_file:
+      - .env
+    # CRITICAL SECURITY PATTERN:
+    # Sharing the network namespace allows Nginx to talk directly to 
+    # the app via 127.0.0.1:8000 while hiding the app from the outside world.
+    network_mode: "service:core-api-app"  #this network mode is the key which binds the both into a single IP address thing, so that all the requests passess throught thr nginx first
+
+networks:
+  pulsegrid-net:
+    external: true
