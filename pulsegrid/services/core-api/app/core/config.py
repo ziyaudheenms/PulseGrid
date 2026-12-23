@@ -11,7 +11,11 @@ class Settings(BaseSettings):
     APP_NAME: str = "PulseGrid"
     ENVIRONMENT: Literal["development", "staging", "production"] = "production"
     DEBUG: bool = True
-    
+
+
+    DATABASE_URL: str = os.getenv("DATABASE_CONNECTION_STRING") or " "
+
+
     model_config = SettingsConfigDict(
         # Read from a local environment file if variables are not in env
         env_file=".env",
