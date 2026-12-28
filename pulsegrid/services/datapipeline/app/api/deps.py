@@ -10,7 +10,7 @@ from core.logging import setup_logging
 from core.database import get_database
 from repository.sourceRepository import SourceRepository
 from service.sourceService import SourceService
-
+from rabbitmq.producer import EventPublisher
 
 setup_logging()
 logger = structlog.get_logger()
@@ -35,5 +35,8 @@ def get_redis_client(
     return request.app.state.redis
 
 def get_the_respected_queue(name:str) -> Queue:
-    
     return get_queue(name)
+
+
+def get_event_publisher(request: Request) -> EventPublisher:
+    return request.app.state.event_publisher

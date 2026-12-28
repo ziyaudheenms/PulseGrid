@@ -148,8 +148,6 @@ async def get_source(
 
     return serialised_responce
 
-
-
 @router.get("/start-engine", response_model=ApiResponseSchema[str])
 async def start_pipeline_engine():
 
@@ -177,7 +175,6 @@ async def implement_crawler():
         message="Crawler task successfully enqueued.",
         data=f"Job ID: {job.id}"
     )
-
 
 @router.get("/scrap", response_model=ApiResponseSchema[str])
 async def implement_scrapper():
@@ -311,14 +308,12 @@ async def _load_final_report(
 
     return serialised_responce
 
-
 @router.get("/data", response_model=ApiResponseSchema[FinalOut])
 async def view_initial_final_report(
     service: SourceService = Depends(get_source_service),
     redis_client: redis_asyncio.Redis | None = Depends(get_redis_client),
 ):
     return await _load_final_report(None, service, redis_client)
-
 
 @router.get("/data/", response_model=ApiResponseSchema[FinalOut])
 async def view_final_report(
@@ -327,8 +322,6 @@ async def view_final_report(
     redis_client: redis_asyncio.Redis | None = Depends(get_redis_client),
 ):
     return await _load_final_report(last_seen_id, service, redis_client)
-
-
 
 @router.get("/data/{collection_id}", response_model=ApiResponseSchema[FinalCollectionData])
 async def get_detailed_collection_report(
@@ -345,8 +338,6 @@ async def get_detailed_collection_report(
         message=f"Successfully retrieved detailed report for collection ID '{collection_id}'",
         data= detailed_report
     )
-
-
 
 @router.get("/pipeline-errors", response_model=ApiResponseSchema[dict])
 async def list_pipeline_errors(

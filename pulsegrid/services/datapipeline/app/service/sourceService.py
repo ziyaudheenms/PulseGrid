@@ -35,5 +35,4 @@ class SourceService:
     async def get_detailed_collection_report(self, collection_id: str):
             return await self.repository.get_the_final_detailed_collection_report(collection_id=collection_id)
 
-
     

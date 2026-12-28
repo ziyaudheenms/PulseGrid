@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     deployment_status_cache_key: str = "pulsegrid:datapipeline:status"
 
 
+    #broker exhange config name
+    collections_exchange: str = "pulsegrid.collections"
+    rabbitmq_url: str = os.getenv("RABBITMQ_CONNECTION_STRING")
 
     model_config = SettingsConfigDict(
         # Read from a local environment file if variables are not in env

@@ -1,3 +1,4 @@
+from logging import info
 import os
 from contextlib import asynccontextmanager
 
@@ -9,37 +10,58 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 import redis.asyncio as redis_asyncio
 
-
+from core.config import settings
 from core.queue import close_queues, init_queues
 from core.database import connect_to_mongo, disconnect_from_mongo
 from core.logging import setup_logging
 from api.v1.admin import admin
+from rabbitmq.connection import RabbitMQConnection
+from rabbitmq.producer import EventPublisher
 
 setup_logging()
 logger = structlog.get_logger()
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):  #lifespan is used to do any setup or initialization tasks that need to be done before the application starts serving requests, and to do any cleanup or shutdown tasks that need to be done after the application stops serving requests
-
+async def lifespan(app: FastAPI):
     await connect_to_mongo()
-    logger.info("trying to connect with redis")
 
-    app.state.redis = redis_asyncio.from_url(url=os.getenv("DATAPIPELINE_REDIS_TCP_URL") or '', password=os.getenv("DATAPIPELINE_REDIS_REST_TOKEN") or '')
-    logger.info("successfully connected with redis.......")
+    logger.info("Trying to connect with Redis")
+    redis_url = os.getenv("DATAPIPELINE_REDIS_TCP_URL") or ""
+    redis_password = os.getenv("DATAPIPELINE_REDIS_REST_TOKEN") or None
+    app.state.redis = redis_asyncio.from_url(url=redis_url, password=redis_password)
+    logger.info("Successfully connected with Redis")
 
     logger.info("Trying to connect with the queues in the system")
     init_queues()
-    logger.info("successfully intergrated the queue")
+    logger.info("Successfully integrated the queues")
 
-    yield
+    logger.info("Trying to connect with the RabbitMQ server")
+    rabbitmq_url = os.getenv("RABBITMQ_CONNECTION_STRING") or settings.rabbitmq_url
+    if not rabbitmq_url:
+        raise RuntimeError("RABBITMQ_CONNECTION_STRING is not set")
+    rabbitmq_broker = RabbitMQConnection(url=rabbitmq_url)
+    await rabbitmq_broker.connect()
+    app.state.rabbitmq_broker = rabbitmq_broker
+    app.state.event_publisher = EventPublisher(
+        conn=rabbitmq_broker,
+        exchange_name=settings.collections_exchange,
+    )
+    logger.info("Successfully connected with the RabbitMQ server")
 
-    await app.state.redis.close()
-    logger.info("Detected that App has been closed, closing the initialized redis.........")
-    await close_queues()
-    logger.info("Detected that App has been closed, closing the initialized queues.........")
+    try:
+        yield
+    finally:
+        await rabbitmq_broker.close()
+        logger.info("Closed RabbitMQ connection")
 
-    await disconnect_from_mongo()
+        await close_queues()
+        logger.info("Closed queues")
 
+        await app.state.redis.close()
+        logger.info("Closed Redis connection")
+
+        await disconnect_from_mongo()
+        logger.info("Disconnected from MongoDB")
 
 app = FastAPI(title='PulseGrid',description="Your one-stop solution to stay updated in a fast-pacing world—giving you a clear picture of what's happening, every 8 hours",version="1.00",lifespan=lifespan) #initializes the FastAPI application with the lifespan context manager that connects to and disconnects from the MongoDB database asynchronously
 

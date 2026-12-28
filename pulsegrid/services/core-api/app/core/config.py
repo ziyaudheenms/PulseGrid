@@ -16,6 +16,14 @@ class Settings(BaseSettings):
     DATABASE_URL: str = os.getenv("DATABASE_CONNECTION_STRING") or " "
 
 
+
+    collection_exchange: str = "pulsegrid.collections"
+    core_api_queue = "core_api.collections.ready"
+    core_api_binding_key = "collection.ready.#"
+    core_api_dlx = "core_api.collections.dlx"
+    core_api_dlq = "core_api.collections.ready.dlq"
+
+
     model_config = SettingsConfigDict(
         # Read from a local environment file if variables are not in env
         env_file=".env",
