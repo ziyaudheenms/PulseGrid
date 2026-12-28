@@ -49,9 +49,10 @@ async def core_api_route(
 ):
     print("entered into the router api.......(CORE-API)", path)
 
-    url = f"{os.getenv('CORE_API_SERVICE_URL')}/api/{os.getenv('CORE_API_VERSION')}/{path}"
+    # url = f"{os.getenv('CORE_API_SERVICE_URL')}/api/{os.getenv('CORE_API_VERSION')}/{path}"
+    url = f"{os.getenv('CORE_API_SERVICE_URL')}/{path}"
     
     print(url)
     #redirect the request to the core-api service through the proxy request function.
-    response = await proxy_request(url, request, "core-api")
+    response = await proxy_request(url, request, "core-api", is_authenticated)
     return response

@@ -1,3 +1,4 @@
+from clerk_backend_api import RequestState
 import httpx
 from fastapi import Request, HTTPException, Response, status
 
@@ -7,7 +8,7 @@ from authentication.headerAuth import generate_libsodium_signature_headers
 #proxy_reuest is our function that performs a proxy request to the service and gets back the results
 # we can implement the api auditing here of the time taken to process the request, most requested microservice etc.
 
-async def proxy_request(url: str, request:Request, service: str) -> Response:
+async def proxy_request(url: str, request:Request, service: str, clerkObject: RequestState | None = None) -> Response:
     body = await request.body()
     libsodium_signature_credentials = generate_libsodium_signature_headers(method=request.method , path=url)
 
@@ -19,12 +20,18 @@ async def proxy_request(url: str, request:Request, service: str) -> Response:
 
     sec_headers = generate_libsodium_signature_headers(method=request.method, path=url)
 
+
     #Merge everything together: incoming client headers + content type + security headers
     headers = {
         **incoming_headers,
         "Content-Type": "application/json",
         **sec_headers
     }
+
+    if clerkObject: 
+        print("clerkObject.payload:", clerkObject.payload)
+        headers["username"] = clerkObject.payload.get("username", "")
+        headers["email"] = clerkObject.payload.get("email", "")
 
     print(headers)
     print(request)
