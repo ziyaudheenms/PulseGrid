@@ -1,7 +1,80 @@
+import os
+import asyncio
+import structlog
+
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
+import redis.asyncio as redis_asyncio
+
+from core.logging import setup_logging
+from core.config import settings
+from rabbitmq.connections import RabbitMQConnection
+from rabbitmq.consumer import CoreApiCollectionConsumer
+from rabbitmq.handler import handle_collection_event
+
+setup_logging()
+logger = structlog.get_logger()
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+
+    logger.info("Trying to connect with Redis")
+    redis_url = os.getenv("CORE_API_REDIS_TCP_URL") or ""
+    redis_password = os.getenv("CORE_API_REDIS_REST_TOKEN") or None
+    redis_client = redis_asyncio.from_url(url=redis_url, password=redis_password)
+    logger.info("Successfully connected with Redis")
 
 
-app = FastAPI(title='PulseGrid', description="Your one-stop solution to stay updated in a fast-pacing world—giving you a clear picture of what's happening, every 8 hours", version="1.00")
+    logger.info("Trying to connect with the RabbitMQ server")
+    rabbitmq_url = os.getenv("RABBITMQ_CONNECTION_STRING") or settings.rabbitmq_url
+    if not rabbitmq_url:
+        raise RuntimeError("RABBITMQ_CONNECTION_STRING is not set")
+    rabbitmq_broker = RabbitMQConnection(url=rabbitmq_url)
+    await rabbitmq_broker.connect()
+    
+  
+    logger.info("Successfully connected with the RabbitMQ server")
+
+    logger.info("trying to connect with consumer object")
+    consumer = CoreApiCollectionConsumer(
+        conn=rabbitmq_broker,
+        handler=handle_collection_event,
+        redis_client= redis_client
+    )
+    #since our consumer has a while loop that searches for the msgs, we  cant await .start() since it will run all through the lifetime , so we are packing it in the background
+    consumer_task = asyncio.create_task(
+        consumer.run(),
+        name="core-api-collection-consumer",
+    )
+
+    logger.info("setting all the properties in the app.state")
+    app.state.redis = redis_client
+    app.state.rabbitmq_broker = rabbitmq_broker
+    app.state.consumer = consumer
+    app.state.consumer_task = consumer_task
+
+    try:
+        yield
+  
+    finally:
+        await consumer.stop()
+
+        # 2. Cancel the run() loop if still active and wait for it to unwind.
+        if not consumer_task.done():
+            consumer_task.cancel()
+            try:
+                await consumer_task
+            except asyncio.CancelledError:
+                pass
+
+        # 3. Close broker and Redis clients only after in-flight handlers finish.
+        try:
+            await rabbitmq_broker.close()
+        finally:
+            await app.state.redis.close()
+
+
+app = FastAPI(title='PulseGrid', description="Your one-stop solution to stay updated in a fast-pacing world—giving you a clear picture of what's happening, every 8 hours", version="1.00", lifespan=lifespan)
 
 
 
