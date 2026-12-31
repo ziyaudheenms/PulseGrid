@@ -21,6 +21,7 @@ from tasks.cleaning import (
 from core.logging import setup_logging
 from core.config import settings
 from tasks.data_fetch import implement_crawler_handler, implement_scrapper_handler
+from tasks.communication import implement_collection_publish_handler
 
 
 setup_logging()
@@ -35,6 +36,7 @@ PIPELINE_STATUS_BY_JOB = {
     "implement_depth_analysis": "depth analysis",
     "implement_ranking": "ranking collections",
     "implement_summarization": "summarizing collections",
+    "publish_collection_batches": "publishing collection batches",
 }
 
 
@@ -87,6 +89,7 @@ async def route_fetch_task(job:Job, token:str) -> Any:
         return await implement_ranking_handler(job)
     elif job.name == "implement_summarization":
         logger.info("MATCHED: implement_summarization", job_name=job.name)
-        result = await implement_summarization_handler(job)
-        await update_deployment_status("deployed successfully")
-        return result
+        return await implement_summarization_handler(job)
+    elif job.name == "publish_collection_batches":
+        logger.info("MATCHED: publish_collection_batches", job_name=job.name)
+        return await implement_collection_publish_handler(job)

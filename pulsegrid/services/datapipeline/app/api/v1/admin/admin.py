@@ -1,6 +1,6 @@
 import os
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
+from fastapi import APIRouter, Depends, HTTPException, status, Response
 import redis.asyncio as redis_asyncio
 from pymongo.asynchronous.database import AsyncDatabase
 
@@ -9,13 +9,11 @@ from core.queue import get_queue
 from tasks.datapipeline_flow import enqueue_datapipeline_flow
 from schema.source_schema import FinalCollectionData, SourceIds, SourceSchema, SourceCollection, FinalOut, ScopeCreate
 from service.sourceService import SourceService
-from api.deps import get_redis_client, get_source_service, get_inter_communication_service
+from api.deps import get_redis_client, get_source_service
 from core.logging import setup_logging
 from schema.common import ApiResponseSchema
 from core.database import get_database
 from repository.pipelineErrorRepository import PipelineErrorRepository
-from rabbitmq.producer import EventPublisher
-from service.communicationService import CommunicationService
 
 setup_logging()
 logger = structlog.get_logger()
@@ -358,22 +356,25 @@ async def list_pipeline_errors(
         data=page,
     )
 
-@router.get("/trigger", response_model=ApiResponseSchema[dict])
-async def triggerRabbitmq(
-    request: Request,
-    communication_service: CommunicationService = Depends(get_inter_communication_service),
-):  
-    
-    publisher : EventPublisher = request.app.state.event_publisher
-
-    result = await communication_service.publish_collection_batches(
-        publisher=publisher,
-        routing_key="collection.ready.test",
-        delay_seconds=2.0,
+@router.get("/trigger", response_model=ApiResponseSchema[str])
+async def triggerRabbitmq():
+    queue = get_queue("data_pipeline")
+    job = await queue.add(
+        "publish_collection_batches",
+        {
+            "routing_key": "collection.ready.test",
+            "delay_seconds": 2.0,
+        },
     )
-    
+
+    logger.info(
+        "collection_publish_task_enqueued",
+        job_id=str(job.id),
+        job_name="publish_collection_batches",
+    )
+
     return ApiResponseSchema(
         status_code=200,
-        message="Successfully published collection batches",
-        data=result,
+        message="Collection batch publishing task successfully enqueued.",
+        data=f"Job ID: {job.id}",
     )

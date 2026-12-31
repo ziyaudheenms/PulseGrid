@@ -44,44 +44,55 @@ async def enqueue_datapipeline_flow() -> str | None:
     )
 
     tree = {
-        "name": "implement_summarization",
+        "name": "publish_collection_batches",
         "queueName": "data_pipeline",
-        "data": {"stageLabel": "summarizing collections"},
+        "data": {
+            "stageLabel": "publishing collection batches",
+            "routing_key": "collection.ready.test",
+            "delay_seconds": 2.0,
+        },
         "children": [
             {
-                "name": "implement_ranking",
+                "name": "implement_summarization",
                 "queueName": "data_pipeline",
-                "data": {"stageLabel": "ranking collections"},
+                "data": {"stageLabel": "summarizing collections"},
                 "children": [
                     {
-                        "name": "implement_depth_analysis",
+                        "name": "implement_ranking",
                         "queueName": "data_pipeline",
-                        "data": {"stageLabel": "depth analysis"},
+                        "data": {"stageLabel": "ranking collections"},
                         "children": [
                             {
-                                "name": "implement_clickbait",
+                                "name": "implement_depth_analysis",
                                 "queueName": "data_pipeline",
-                                "data": {"stageLabel": "clickbait genunity analysis"},
+                                "data": {"stageLabel": "depth analysis"},
                                 "children": [
                                     {
-                                        "name": "implement_classification",
+                                        "name": "implement_clickbait",
                                         "queueName": "data_pipeline",
-                                        "data": {"stageLabel": "classification"},
+                                        "data": {"stageLabel": "clickbait genunity analysis"},
                                         "children": [
                                             {
-                                                "name": "implement_embedding",
+                                                "name": "implement_classification",
                                                 "queueName": "data_pipeline",
-                                                "data": {"stageLabel": "embedding articles"},
+                                                "data": {"stageLabel": "classification"},
                                                 "children": [
                                                     {
-                                                        "name": "implement_scrapper",
+                                                        "name": "implement_embedding",
                                                         "queueName": "data_pipeline",
-                                                        "data": {"stageLabel": "scraping articles"},
+                                                        "data": {"stageLabel": "embedding articles"},
                                                         "children": [
                                                             {
-                                                                "name": "implement_crawler",
+                                                                "name": "implement_scrapper",
                                                                 "queueName": "data_pipeline",
-                                                                "data": {"stageLabel": "crawling sources"},
+                                                                "data": {"stageLabel": "scraping articles"},
+                                                                "children": [
+                                                                    {
+                                                                        "name": "implement_crawler",
+                                                                        "queueName": "data_pipeline",
+                                                                        "data": {"stageLabel": "crawling sources"},
+                                                                    },
+                                                                ],
                                                             },
                                                         ],
                                                     },
