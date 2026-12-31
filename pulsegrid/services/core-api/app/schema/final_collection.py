@@ -7,7 +7,6 @@ class ArticleMetadata(BaseModel):
     id: str | None = Field(default=None, alias="_id")
     category: str
     title: str
-    body: str
     url: str
     genunity_score: float | None = None
     mattr: float | None = None
@@ -16,9 +15,6 @@ class ArticleMetadata(BaseModel):
     total_concepts: int = 0
     quantity_count: int = 0
     entity_count: int = 0
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
     model_config = ConfigDict(populate_by_name=True)
 
 
@@ -32,14 +28,11 @@ class FinalCollectionData(BaseModel):
     cluster_id: int
     category: str
     article_no: int
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    best_article_id: str | None = None
+    collection_title: str | None
     final_collection_score: float
     popularity_factor: float
     quality_factor: float
     unified_summary: str
-    article_ids: list[str] = Field(default_factory=list)
     dissimilarities: list[Dissimilarity] = Field(default_factory=list)
     shared_facts: list[str] = Field(default_factory=list)
     chatPrompt: str

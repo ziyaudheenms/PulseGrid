@@ -4,7 +4,7 @@ import uuid
 import structlog
 
 from repository.sourceRepository import SourceRepository
-from schema.source_schema import FinalCollectionData
+from schema.source_schema import FinalCollectionDataForBroker
 from rabbitmq.producer import EventPublisher
 from core.logging import setup_logging
 
@@ -45,7 +45,7 @@ class CommunicationService:
 
             data: list[dict] = []
             for collection in page["data"]:
-                validated_collection = FinalCollectionData.model_validate(collection)
+                validated_collection = FinalCollectionDataForBroker.model_validate(collection)
                 data.append(
                     validated_collection.model_dump(
                         mode="json",

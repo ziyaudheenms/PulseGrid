@@ -151,7 +151,7 @@ class CoreApiCollectionConsumer:
             return
 
         try:
-            await self._handler(event_id, routing_key, payload, headers)  # Process the event
+            await self._handler(event_id, routing_key, payload, headers, self._redis)  # Process the event
         except Exception:  # Transient failure -> release claim and retry later
             logger.info("Handler failed; releasing claim and requeueing", event_id=event_id)
             await self._redis.delete(claim_key)

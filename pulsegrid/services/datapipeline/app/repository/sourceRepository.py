@@ -138,7 +138,7 @@ class SourceRepository:
 
         pipeline = [
             {"$match": query},
-            {"$sort": {"_id": 1}},
+            {"$sort": {"final_collection_score": -1, "_id": 1}},
             {"$limit": 25},
             {
                 "$lookup": {
@@ -161,7 +161,16 @@ class SourceRepository:
                     "foreignField": "_id",
                     "as": "articles",
                     "pipeline": [
-                        {"$unset": "embedding"},
+                        {
+                            "$unset": [
+                                "body",
+                                "crawl_object_id",
+                                "created_at",
+                                "updated_at",
+                                "embedding",
+                                "status",
+                            ]
+                        },
                     ],
                 }
             },
@@ -172,7 +181,6 @@ class SourceRepository:
                     "collection_title": "$best_article.title",
                     "category": 1,
                     "article_no": 1,
-                    "created_at": 1,
                     "final_collection_score": 1,
                     "popularity_factor": 1,
                     "quality_factor": 1,

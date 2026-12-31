@@ -168,6 +168,32 @@ class ResponseArticleMetaData(BaseModel):
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     
 
+class ResponseArticleMetaDataForBroker(BaseModel):
+    id: Optional[PyObjectId] = Field(alias="_id", default=None)
+    category: str
+    title:  str = Field(...)
+    url :  str = Field(...)
+    genunity_score: float | None = Field(
+      default=None, description="Similarity-based genuineness score for the article"
+    )
+    mattr: float | None = Field(
+          default=None, description="Moving-average type-token ratio for lexical diversity"
+        )
+    ranking_depth_score: float | None = Field(
+          default=None, description="Score representing the depth of the article's ranking"
+        )
+    unique_concepts: int  = Field(
+          default=0, description="Number of distinct concepts identified in the article"
+        )
+    total_concepts: int  = Field(
+              default=0, description="Total number of concept occurrences identified in the article"
+            )
+    quantity_count: int  = Field(
+                      default=0, description="Number of quantity expressions found in the article"
+                    )
+    entity_count: int  = Field(
+                          default=0, description="Number of named entities found in the article"
+                        )
     
 class DissimilaritiesSchema(BaseModel):
     difference_topic: str
@@ -196,6 +222,32 @@ class FinalCollectionData(BaseModel):
         populate_by_name=True,
         arbitrary_types_allowed=True,
     )
+
+
+class FinalCollectionDataForBroker(BaseModel):
+    id: Optional[PyObjectId] = Field(alias="_id", default=None)
+    cluster_id: int
+    category: str
+    article_no: int
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))  #timezone.utc is used so in order to get the geographical data along with the timestamp
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    best_article_id: Optional[PyObjectId] = Field(None)
+    collection_title: str | None = None
+    final_collection_score: float
+    popularity_factor: float
+    quality_factor: float
+    unified_summary: str
+    article_ids: list[PyObjectId] = Field(default_factory=list)
+    dissimilarities: list[DissimilaritiesSchema] = Field(default_factory=list)
+    shared_facts: list[str] = Field(default_factory=list)
+    chatPrompt: str
+    articles: list[ResponseArticleMetaDataForBroker] | None = Field(default_factory=list)  #used to store the list of articles that are part of this collection, this will be used to display the articles in the frontend.
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+        arbitrary_types_allowed=True,
+    )
+
 
 class FinalCollectionListItem(BaseModel):
     id: Optional[PyObjectId] = Field(alias="_id", default=None)

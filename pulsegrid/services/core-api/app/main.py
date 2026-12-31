@@ -5,6 +5,10 @@ import structlog
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 import redis.asyncio as redis_asyncio
+from fastapi.exceptions import RequestValidationError
+from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.responses import JSONResponse
+
 
 from core.logging import setup_logging
 from core.config import settings
@@ -76,6 +80,41 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title='PulseGrid', description="Your one-stop solution to stay updated in a fast-pacing world—giving you a clear picture of what's happening, every 8 hours", version="1.00", lifespan=lifespan)
 
+
+#this block is used to handle the validation erros 
+@app.exception_handler(RequestValidationError)
+async def custom_validation_exception_handler(request: Request, exc: RequestValidationError):
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        content={
+            "status_code": 422,
+            "message": "Validation Error",
+            "data": exc.errors()  # Contains the list of validation errors
+        }
+    )
+
+@app.exception_handler(HTTPException)
+async def custom_http_exception_handler(request: Request, exc: HTTPException):
+
+    origin = request.headers.get("origin")
+
+    response = JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "status_code": exc.status_code,
+            "message": exc.detail,
+            "data": None
+        }
+    )
+
+    # Manually re-attach headers so the browser doesn't block the error message
+    if origin:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Access-Control-Allow-Methods"] = "*"
+        response.headers["Access-Control-Allow-Headers"] = "*"
+
+    return response
 
 
 

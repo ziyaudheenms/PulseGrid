@@ -26,15 +26,18 @@ class FinalCollection(Base):
         onupdate=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
-    best_article_id: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    collection_title: Mapped[str | None] = mapped_column(Text, nullable=True)
     final_collection_score: Mapped[float] = mapped_column(Float, nullable=False)
     popularity_factor: Mapped[float] = mapped_column(Float, nullable=False)
     quality_factor: Mapped[float] = mapped_column(Float, nullable=False)
     unified_summary: Mapped[str] = mapped_column(Text, nullable=False)
-    article_ids: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
-    dissimilarities: Mapped[list[dict[str, str]]] = mapped_column(
+    dissimilarities: Mapped[list[dict[str, str]] | None] = mapped_column(
+        JSONB, default=list, nullable=True
+    )
+    shared_facts: Mapped[list[str] | None] = mapped_column(
+        JSONB, default=list, nullable=True
+    )
+    chat_prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    articles: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB, default=list, nullable=False
     )
-    shared_facts: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
-    chat_prompt: Mapped[str] = mapped_column(Text, nullable=False)
-    articles: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, nullable=False)
