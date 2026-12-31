@@ -82,7 +82,7 @@ class CoreApiCollectionConsumer:
                 except asyncio.CancelledError:  # Task cancelled (e.g., lifespan shutdown) -> exit cleanly
                     break
                 except Exception:  # Broker/channel error -> log, wait, and retry loop
-                    logger.exception("Consumer loop failed; retrying in 2s")
+                    logger.info("Consumer loop failed; retrying in 2s")
                     await asyncio.sleep(2)
                 finally:
                     #closing the current opened channel before jumping into the next iteration which created new channel 
@@ -90,7 +90,7 @@ class CoreApiCollectionConsumer:
                         try:
                             await channel.close()
                         except Exception:
-                            logger.exception("Failed to close AMQP channel cleanly")
+                            logger.info("Failed to close AMQP channel cleanly")
         finally:
             await self._drain_inflight_tasks()
 
@@ -124,7 +124,7 @@ class CoreApiCollectionConsumer:
 
         seen_key = f"rmq:seen:{event_id}"
         if await self._redis.exists(seen_key):  # Fast path: already completed earlier
-            logger.info("Duplicate event_id=%s already seen; acking", event_id)
+            logger.info("Duplicate event already seen; acking", event_id=event_id)
             await message.ack()  # Tell RabbitMQ to drop this duplicate delivery
             return
 
@@ -135,7 +135,7 @@ class CoreApiCollectionConsumer:
             if await self._redis.exists(seen_key):  # Double-check in case winner finished right before
                 await message.ack() #since already one has taken it , we can ack and go with the next msg
             else:  # Still in flight -> requeue so it retries later
-                logger.info("In-flight event_id=%s; requeueing", event_id)
+                logger.info("In-flight event; requeueing", event_id=event_id)
                 await message.nack(requeue=True)
             return
 
@@ -145,7 +145,7 @@ class CoreApiCollectionConsumer:
                 raise ValueError("Payload must be a JSON object")
             headers = dict(message.headers or {})  # Copy AMQP headers into a plain dict
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError):  # Poison message -> DLQ
-            logger.exception("Invalid payload for event_id=%s; sending to DLQ", event_id)
+            logger.info("Invalid payload; sending to DLQ", event_id=event_id)
             await self._redis.delete(claim_key)  # Release lock before nacking
             await message.nack(requeue=False)
             return
@@ -153,17 +153,17 @@ class CoreApiCollectionConsumer:
         try:
             await self._handler(event_id, routing_key, payload, headers)  # Process the event
         except Exception:  # Transient failure -> release claim and retry later
-            logger.exception("Handler failed for event_id=%s; releasing claim and requeueing", event_id)
+            logger.info("Handler failed; releasing claim and requeueing", event_id=event_id)
             await self._redis.delete(claim_key)
 
              #here we have to check for the max_retry limit, if it is less than the max retries the msg will be routed to the retry queue
             retries = self._retry_count(headers)
 
             if retries >= self._max_retries:
-                logger.exception(
-                    "Handler exhausted %d retries for event_id=%s; sending to DLQ",
-                    retries,
-                    event_id,
+                logger.info(
+                    "Handler exhausted retries; sending to DLQ",
+                    retries=retries,
+                    event_id=event_id,
                 )
                 await message.nack(requeue=False) #the max_retries has exceeded, so that we are dumping this msg into the dead queue
                 return
@@ -171,8 +171,8 @@ class CoreApiCollectionConsumer:
             #if the retry exchange is not been set
             if self._retry_exchange is None:
                 logger.error(
-                    "Retry exchange not initialized for event_id=%s; sending to DLQ",
-                    event_id,
+                    "Retry exchange not initialized; sending to DLQ",
+                    event_id=event_id,
                 )
                 await message.nack(requeue=False)
                 return
@@ -196,19 +196,19 @@ class CoreApiCollectionConsumer:
                     routing_key=settings.core_api_queue,
                 )
             except Exception:
-                logger.exception(
-                    "Failed to publish retry %d for event_id=%s; requeueing original",
-                    next_retry,
-                    event_id,
+                logger.info(
+                    "Failed to publish retry; requeueing original",
+                    retry=next_retry,
+                    event_id=event_id,
                 )
                 await message.nack(requeue=True)
                 return
 
             logger.warning(
-                "Scheduled retry %d/%d for event_id=%s",
-                next_retry,
-                self._max_retries,
-                event_id,
+                "Scheduled retry",
+                retry=next_retry,
+                max_retries=self._max_retries,
+                event_id=event_id,
             )
             await message.ack()
         else:  # Handler succeeded -> record seen, release claim, then ack

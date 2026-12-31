@@ -667,6 +667,7 @@ name = "core-api"
 version = "0.1.0"
 source = { virtual = "services/core-api" }
 dependencies = [
+    { name = "aio-pika" },
     { name = "alembic" },
     { name = "dotenv" },
     { name = "fastapi", extra = ["standard"] },
@@ -674,10 +675,12 @@ dependencies = [
     { name = "pydantic" },
     { name = "redis" },
     { name = "sqlalchemy", extra = ["asyncio"] },
+    { name = "structlog" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "aio-pika", specifier = ">=10.2.8" },
     { name = "alembic", specifier = ">=1.20.1" },
     { name = "dotenv", specifier = ">=0.9.9" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.141.1" },
@@ -685,6 +688,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.13.4" },
     { name = "redis", specifier = ">=8.1.0" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.10" },
+    { name = "structlog", specifier = ">=26.1.0" },
 ]
 
 [[package]]

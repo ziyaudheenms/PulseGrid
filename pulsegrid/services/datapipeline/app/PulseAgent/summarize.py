@@ -417,22 +417,25 @@ def _build_chat_prompt(
 
 
 async def delete_by_pattern(
-    self,
+    redis: redis_asyncio.Redis | None,
     pattern: str,
     batch_size: int = 500,
 ) -> int:
     """Deletes all Redis keys matching the given starting pattern in batches."""
+    if redis is None:
+        return 0
+
     deleted_count = 0
     batch = []
 
-    async for key in self.redis.scan_iter(match=pattern, count=batch_size):
+    async for key in redis.scan_iter(match=pattern, count=batch_size):
         batch.append(key)
         if len(batch) >= batch_size:
-            deleted_count += await self.redis.unlink(*batch)
+            deleted_count += await redis.unlink(*batch)
             batch.clear()
 
     if batch:
-        deleted_count += await self.redis.unlink(*batch)
+        deleted_count += await redis.unlink(*batch)
 
     return deleted_count
 
@@ -1005,7 +1008,7 @@ class PulseSummarizer:
             "Completed the summarization engine, invalidating the cache for the final report",
             results=batch_final_processing_result,
         )
-        await delete_by_pattern(batch_size=self.batch_size, pattern=f"{self.cache_key}*")
+        await delete_by_pattern(redis=self.redis, batch_size=self.batch_size, pattern=f"{self.cache_key}*")
         #sorting the final article Collections based on the final_collection_score in descending order so that the most important articles will be at the top
         pipeline = [{"$sort": {"final_collection_score": -1}}, {"$out": self.collection.name}]
         await self.collection.aggregate(pipeline, allowDiskUse=True).to_list(length=None) #allowDiskUse is set to True so that the aggregation can use disk space if needed for sorting large datasets

@@ -67,7 +67,6 @@ class SourceRepository:
         next_last_seen_id = str(documents[-1]["_id"]) if documents else last_seen_id
         return {"data": documents, "last_seen_id": next_last_seen_id}
 
-    
     async def get_the_final_detailed_collection_report(self, collection_id: str) -> dict | None:
 
         pipeline = [
@@ -126,3 +125,68 @@ class SourceRepository:
                 detail=f"Collection with ID '{collection_id}' not found."
             )
         return document[0]
+
+
+
+    async def get_final_cursor_based_detailed_outings(
+        self,
+        last_seen_id: str | None = None,
+    ) -> dict | None:
+        query = {}
+        if last_seen_id is not None:
+            query["_id"] = {"$gt": ObjectId(last_seen_id)}
+
+        pipeline = [
+            {"$match": query},
+            {"$sort": {"_id": 1}},
+            {"$limit": 25},
+            {
+                "$lookup": {
+                    "from": "articleMetaData",
+                    "localField": "best_article_id",
+                    "foreignField": "_id",
+                    "as": "best_article",
+                }
+            },
+            {
+                "$unwind": {
+                    "path": "$best_article",
+                    "preserveNullAndEmptyArrays": True,
+                }
+            },
+            {
+                "$lookup": {
+                    "from": "articleMetaData",
+                    "localField": "article_ids",
+                    "foreignField": "_id",
+                    "as": "articles",
+                    "pipeline": [
+                        {"$unset": "embedding"},
+                    ],
+                }
+            },
+            {
+                "$project": {
+                    "_id": 1,
+                    "cluster_id": 1,
+                    "collection_title": "$best_article.title",
+                    "category": 1,
+                    "article_no": 1,
+                    "created_at": 1,
+                    "final_collection_score": 1,
+                    "popularity_factor": 1,
+                    "quality_factor": 1,
+                    "unified_summary": 1,
+                    "articles": 1,
+                    "chatPrompt": 1,
+                    "dissimilarities": 1,
+                    "shared_facts": 1,
+                }
+            },
+        ]
+
+        cursor = await self.article_collection.aggregate(pipeline)
+        documents = await cursor.to_list(length=25)
+
+        next_last_seen_id = str(documents[-1]["_id"]) if documents else last_seen_id
+        return {"data": documents, "last_seen_id": next_last_seen_id}

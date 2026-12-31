@@ -181,6 +181,7 @@ class FinalCollectionData(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))  #timezone.utc is used so in order to get the geographical data along with the timestamp
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     best_article_id: Optional[PyObjectId] = Field(None)
+    collection_title: str | None = None
     final_collection_score: float
     popularity_factor: float
     quality_factor: float

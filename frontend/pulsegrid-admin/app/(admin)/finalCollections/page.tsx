@@ -190,7 +190,7 @@ export default function FinalCollectionsPage() {
                       data-index={virtualRow.index}
                       onClick={(event) => {
                         if (event.target instanceof Element && event.target.closest("a")) return
-                        router.push(`/finalCollections/${collection.id || collection.cluster_id}`)
+                        router.push(`/finalCollections/${collection.id}`)
                       }}
                       className="collection-row-reveal absolute grid w-full cursor-pointer grid-cols-[32%_16%_8%_8%_20%_16%] items-start transition-colors hover:bg-muted/20"
                       style={{

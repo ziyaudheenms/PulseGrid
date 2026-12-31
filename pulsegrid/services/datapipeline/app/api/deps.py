@@ -10,6 +10,7 @@ from core.logging import setup_logging
 from core.database import get_database
 from repository.sourceRepository import SourceRepository
 from service.sourceService import SourceService
+from service.communicationService import CommunicationService
 from rabbitmq.producer import EventPublisher
 
 setup_logging()
@@ -22,6 +23,14 @@ def get_source_service(
     # Instantiate Repository with DB, then pass Repository into Service
     repository = SourceRepository(db)
     return SourceService(repository)
+
+
+def get_inter_communication_service(
+    db: AsyncDatabase = Depends(get_database)
+) -> CommunicationService:
+    # Instantiate Repository with DB, then pass Repository into Service
+    repository = SourceRepository(db)
+    return CommunicationService(repository)
 
 
 def get_redis_client(
