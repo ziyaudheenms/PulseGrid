@@ -138,7 +138,7 @@ class SourceRepository:
 
         pipeline = [
             {"$match": query},
-            {"$sort": {"final_collection_score": -1, "_id": 1}},
+            {"$sort": {"_id": 1}},
             {"$limit": 25},
             {
                 "$lookup": {

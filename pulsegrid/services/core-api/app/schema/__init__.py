@@ -1,10 +1,10 @@
-from app.schema.final_collection import (
+from schema.final_collection import (
     ArticleMetadata,
     Dissimilarity,
     FinalCollectionData,
     FinalCollectionListItem,
 )
-from app.schema.scope import Scope, ScopeCreate
+from schema.scope import Scope, ScopeCreate
 
 __all__ = [
     "ArticleMetadata",

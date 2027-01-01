@@ -5,13 +5,13 @@ from sqlalchemy import DateTime, Float, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.database import Base
+from core.database import Base
 
 
 class FinalCollection(Base):
     __tablename__ = "final_collections"
 
-    id: Mapped[str] = mapped_column(String(24), primary_key=True)
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
     cluster_id: Mapped[int] = mapped_column(Integer, nullable=False)
     category: Mapped[str] = mapped_column(String(100), nullable=False)
     article_no: Mapped[int] = mapped_column(Integer, nullable=False)

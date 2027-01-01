@@ -13,7 +13,7 @@ from rabbitmq.helper.redis_script import check_and_maybe_trigger
 setup_logging()
 logger = structlog.get_logger()
 
-async def handle_collection_event(
+async def handle_db_transaction(
     event_id: str,
     routing_key: str,
     payload: dict[str, Any],
@@ -24,7 +24,6 @@ async def handle_collection_event(
         "Received collection_ready event",
         event_id=event_id,
         routing_key=routing_key,
-        payload=payload,
         headers=headers,
     )
 
@@ -35,9 +34,13 @@ async def handle_collection_event(
 
     repo = CommunicationRepository()
     type_of_payload = payload.get("type")
+
     run_id = payload.get("run_id")
     batch_id = payload.get("batch_id")
 
+    run_id = str(run_id)
+    batch_id = str(batch_id)
+    
     logger.info(
         "Processing collection_ready payload",
         event_id=event_id,

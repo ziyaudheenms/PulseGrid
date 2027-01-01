@@ -1,6 +1,6 @@
 from sqlalchemy import String
 from sqlalchemy.orm import Mapped, mapped_column
-from app.core.database import Base
+from core.database import Base
 
 class Item(Base):
     __tablename__ = "items"
