@@ -14,6 +14,11 @@ class Settings(BaseSettings):
 
 
     DATABASE_URL: str = os.getenv("DATABASE_CONNECTION_STRING") or " "
+    CORE_API_TASK_REDIS_TCP_URL: str = (
+        os.getenv("CORE_API_REDIS_TCP_URL")
+        or os.getenv("CORE_API_TASK_REDIS_TCP_URL")
+        or ""
+    )
 
 
 

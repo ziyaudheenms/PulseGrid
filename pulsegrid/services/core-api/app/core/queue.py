@@ -14,7 +14,13 @@ def init_queues() -> Dict[str, Queue]:
     """
 
     #initializing the queues we need
-    queues['core_api'] = Queue(name = "core_api", opts = {"connection":"" })
+    if not settings.CORE_API_TASK_REDIS_TCP_URL:
+        raise RuntimeError("CORE_API_REDIS_TCP_URL or CORE_API_TASK_REDIS_TCP_URL is not set")
+
+    queues['core_api'] = Queue(
+        name="core_api",
+        opts={"connection": settings.CORE_API_TASK_REDIS_TCP_URL},
+    )
 
     return queues
 

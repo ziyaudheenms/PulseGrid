@@ -669,6 +669,7 @@ source = { virtual = "services/core-api" }
 dependencies = [
     { name = "aio-pika" },
     { name = "alembic" },
+    { name = "bullmq" },
     { name = "dotenv" },
     { name = "fastapi", extra = ["standard"] },
     { name = "psycopg", extra = ["binary"] },
@@ -682,6 +683,7 @@ dependencies = [
 requires-dist = [
     { name = "aio-pika", specifier = ">=10.2.8" },
     { name = "alembic", specifier = ">=1.20.1" },
+    { name = "bullmq", specifier = ">=3.4.3" },
     { name = "dotenv", specifier = ">=0.9.9" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.141.1" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },

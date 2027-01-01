@@ -5,6 +5,7 @@ from schema.final_collection import (
     FinalCollectionListItem,
 )
 from schema.scope import Scope, ScopeCreate
+from schema.common import ApiResponseSchema
 
 __all__ = [
     "ArticleMetadata",
@@ -13,4 +14,5 @@ __all__ = [
     "FinalCollectionListItem",
     "Scope",
     "ScopeCreate",
+    "ApiResponseSchema",
 ]

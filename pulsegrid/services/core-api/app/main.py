@@ -12,9 +12,13 @@ from fastapi.responses import JSONResponse
 
 from core.logging import setup_logging
 from core.config import settings
+from core.queue import close_queues, init_queues
+from bullmq import Worker
+from tasks.scope_task_router import route_scope_task
 from rabbitmq.connections import RabbitMQConnection
 from rabbitmq.consumer import CoreApiCollectionConsumer
 from rabbitmq.handler import handle_collection_event
+from api.v1.admin import router as admin_router
 
 setup_logging()
 logger = structlog.get_logger()
@@ -57,10 +61,25 @@ async def lifespan(app: FastAPI):
     app.state.consumer = consumer
     app.state.consumer_task = consumer_task
 
+    logger.info("Trying to connect with the queues in the system")
+    init_queues()
+    app.state.scope_worker = Worker(
+        "core_api",
+        route_scope_task,
+        {
+            "connection": settings.CORE_API_TASK_REDIS_TCP_URL,
+            "concurrency": 1,
+        },
+    )
+    logger.info("Successfully integrated the queues")
+
     try:
         yield
   
     finally:
+        await app.state.scope_worker.close()
+        await close_queues()
+
         await consumer.stop()
 
         # 2. Cancel the run() loop if still active and wait for it to unwind.
@@ -79,6 +98,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title='PulseGrid', description="Your one-stop solution to stay updated in a fast-pacing world—giving you a clear picture of what's happening, every 8 hours", version="1.00", lifespan=lifespan)
+app.include_router(admin_router, prefix="/api/v1")
 
 
 #this block is used to handle the validation erros 

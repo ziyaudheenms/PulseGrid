@@ -10,4 +10,4 @@ class Scope(BaseModel):
 
 
 class ScopeCreate(BaseModel):
-    scopes: list[Scope | str] | str
+    scopes: list[Scope]
