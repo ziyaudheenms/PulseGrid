@@ -19,6 +19,7 @@ from rabbitmq.connections import RabbitMQConnection
 from rabbitmq.consumer import CoreApiCollectionConsumer
 from rabbitmq.handler import handle_collection_event
 from api.v1.admin import router as admin_router
+from api.v1.user import router as user_router
 
 setup_logging()
 logger = structlog.get_logger()
@@ -99,6 +100,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title='PulseGrid', description="Your one-stop solution to stay updated in a fast-pacing world—giving you a clear picture of what's happening, every 8 hours", version="1.00", lifespan=lifespan)
 app.include_router(admin_router, prefix="/api/v1")
+app.include_router(user_router, prefix="/api/v1")
 
 
 #this block is used to handle the validation erros 
