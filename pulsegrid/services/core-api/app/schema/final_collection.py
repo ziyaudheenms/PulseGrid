@@ -54,3 +54,23 @@ class FinalCollectionListItem(BaseModel):
     unified_summary: str
 
     model_config = ConfigDict(populate_by_name=True)
+
+
+class ResponseFinalCollection(BaseModel):
+    id: int
+    cluster_id: int
+    category: str
+    article_no: int
+    created_at: datetime
+    updated_at: datetime
+    collection_title: str | None = None
+    final_collection_score: float
+    popularity_factor: float
+    quality_factor: float
+    unified_summary: str
+    dissimilarities: list[Dissimilarity] = Field(default_factory=list)
+    shared_facts: list[str] = Field(default_factory=list)
+    chat_prompt: str
+    articles: list[ArticleMetadata] = Field(default_factory=list)
+
+    model_config = ConfigDict(populate_by_name=True, from_attributes=True)

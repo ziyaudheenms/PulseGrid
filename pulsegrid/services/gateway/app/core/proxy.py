@@ -30,6 +30,7 @@ async def proxy_request(url: str, request:Request, service: str, clerkObject: Re
 
     if clerkObject: 
         print("clerkObject.payload:", clerkObject.payload)
+        headers["clerk_id"] = clerkObject.payload.get("sub", "")
         headers["username"] = clerkObject.payload.get("username", "")
         headers["email"] = clerkObject.payload.get("email", "")
 

@@ -35,7 +35,7 @@ async def core_api_route(
     
     print(url)
     #redirect the request to the core-api service through the proxy request function.
-    response = await proxy_request(url, request, "core-api")
+    response = await proxy_request(url, request, "core-api", user_state)
     return response
 
 

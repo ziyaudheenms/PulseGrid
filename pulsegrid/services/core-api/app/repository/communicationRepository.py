@@ -11,20 +11,6 @@ from schema.final_collection import FinalCollectionData
 setup_logging()
 logger = structlog.get_logger()
 
-
-def _build_collection_id(col: FinalCollectionData) -> str:
-    explicit_id = getattr(col, "id", None)
-    if explicit_id:
-        return str(explicit_id)[:24]
-
-    article_ids = ",".join(
-        str(getattr(art, "id", None) or (art.get("id") if isinstance(art, dict) else ""))
-        for art in col.articles
-    )
-    seed = f"{col.cluster_id}:{col.category}:{col.article_no}:{article_ids}".encode("utf-8")
-    return hashlib.sha256(seed).hexdigest()[:24]
-
-
 class CommunicationRepository:
     def __init__(self) -> None:
         pass

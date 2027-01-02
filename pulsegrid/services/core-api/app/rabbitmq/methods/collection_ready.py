@@ -9,6 +9,7 @@ from core.database import AsyncSessionLocal
 from schema.final_collection import FinalCollectionData
 from repository.communicationRepository import CommunicationRepository
 from rabbitmq.helper.redis_script import check_and_maybe_trigger
+from rabbitmq.helper.feed_warmup import FeedWarmUp
 
 setup_logging()
 logger = structlog.get_logger()
@@ -136,6 +137,7 @@ async def handle_db_transaction(
                     run_id=run_id,
                     batch_id=batch_id,
                 )
+                await FeedWarmUp(run_id=run_id, redis_client=redis_client)
             else:
                 logger.info(
                     "Collection batch acknowledged; follow-ups not triggered yet",
@@ -203,6 +205,7 @@ async def handle_db_transaction(
                 run_id=run_id,
                 no_of_batch=no_of_batch,
             )
+            await FeedWarmUp(run_id=run_id, redis_client=redis_client)
         else:
             logger.info(
                 "Collection acknowledgment recorded; follow-ups not triggered yet",
