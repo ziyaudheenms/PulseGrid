@@ -8,7 +8,7 @@ import redis.asyncio as redis_asyncio
 from fastapi.exceptions import RequestValidationError
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.responses import JSONResponse
-
+from fastapi.middleware.cors import CORSMiddleware
 
 from core.logging import setup_logging
 from core.config import settings
@@ -102,6 +102,18 @@ app = FastAPI(title='PulseGrid', description="Your one-stop solution to stay upd
 app.include_router(admin_router, prefix="/api/v1")
 app.include_router(user_router, prefix="/api/v1")
 
+#CORS settings
+origins = [
+    "http://localhost:3001",
+    "http://127.0.0.1:3001",
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 #this block is used to handle the validation erros 
 @app.exception_handler(RequestValidationError)

@@ -20,9 +20,22 @@ router = APIRouter(prefix="/user", tags=["user"])
 async def get_pulse_feed(
     request: Request,
 ) -> ApiResponseSchema[str]:
-    clerk_id = request.headers.get("clerk_id", "")
-    username = request.headers.get("username", "")
-    email = request.headers.get("email", "")
+    logger.info("Resolving pulse feed user", headers=request.headers)
+    clerk_id = (
+        request.headers.get("x-clerk-user-id")
+        or request.headers.get("clerk_id")
+        or ""
+    )
+    username = (
+        request.headers.get("x-clerk-username")
+        or request.headers.get("username")
+        or ""
+    )
+    email = (
+        request.headers.get("x-clerk-email")
+        or request.headers.get("email")
+        or ""
+    )
 
     if not clerk_id:
         raise HTTPException(

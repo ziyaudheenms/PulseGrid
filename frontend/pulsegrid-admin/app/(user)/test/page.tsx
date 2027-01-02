@@ -10,7 +10,7 @@ function Page() {
     const checkHealth = async () => {
       const token = await getToken()
       const response = await fetch(
-        `${process.env.NEXT_PUBLIC_GATEWAY_URL}/api/v1/datapipeline/admin/trigger`,
+        `${process.env.NEXT_PUBLIC_GATEWAY_URL}/api/v1/core-api/user/pulseFeed`,
         {
           method: 'GET',
           headers: {
